@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.23
+// @version      1.3.24
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -954,11 +954,11 @@
                 background:#FDF5E6; border:1px solid #D2B48C; color:#721c24; }
             /* Maly, zwijany box przychodow pod pigulka M1: najnowszy wpis, klik = reszta. Same spany - style panelu go nie rozdmuchuja. */
             .m1-dlv-box { display:block; width:fit-content; margin-top:3px; padding:0 6px; border-radius:4px; font-size:11px !important; line-height:18px !important;
-                background:#F0FDF4; border:1px solid #86EFAC; color:#15803d; }
-            .m1-dlv-box.none { background:#F3F4F6; border-color:#D1D5DB; color:#6b7280; }
+                background:#FFFFFF; border:1px solid #D1D5DB; color:#111; }
+            .m1-dlv-box.none { color:#6b7280; }
             .m1-dlv-box.more { cursor:pointer; }
             .m1-dlv { font-weight:700; }
-            .m1-dlv-btn { margin-left:4px; color:#15803d; font-size:10px; font-weight:700; user-select:none; }
+            .m1-dlv-btn { margin-left:4px; color:inherit; font-size:10px; font-weight:700; user-select:none; }
             .m1-dlv-list { display:none; margin:1px 0 2px; padding-left:16px; font-weight:600; font-size:11px !important; }
             .m1-dlv-list div { font-size:11px !important; line-height:16px; }
             .m1-dlv-list.open { display:block; }
@@ -1045,8 +1045,8 @@
             const today = new Date(); today.setHours(0, 0, 0, 0);
             const day = new Date(d); day.setHours(0, 0, 0, 0);
             const diff = Math.round((today - day) / 86400000);
-            if (diff === 0) return 'dziś';
-            if (diff === 1) return 'wczoraj';
+            if (diff === 0) return 'DZIŚ';
+            if (diff === 1) return 'WCZORAJ';
             return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
         }
         // Ilosc | data (od 1.3.21): "+5 | 25.11", przy innych niz PZ skrot rodzaju: "+1 | 24.11 ZW".
@@ -1136,15 +1136,23 @@
             box.className = 'm1-dlv-box';
             box.textContent = '';
             box.onclick = null;
+            force(box, 'background', '#FFFFFF');
+            force(box, 'border-color', '#D1D5DB');
+            force(box, 'color', '#111');
             force(box, 'display', 'block');
             force(box, 'width', 'fit-content');
             if (!list || !list.length) {
                 box.classList.add('none');
+                force(box, 'color', '#6b7280');
                 box.textContent = list ? '🚚 -' : '🚚 ?';
                 box.title = list ? 'Brak przychodów na M1 w 30 dni' : 'Nie udało się odczytać historii stanów';
                 return;
             }
             box.title = 'Przychody na M1 z 30 dni (historia stanów IdoSell)';
+            // Kolor wg najnowszego przychodu (od 1.3.24, prosba Damiana): DZIŚ niebieski, WCZORAJ zolty, starsze bialy.
+            const when = dayLabel(list[0].date);
+            const tone = when === 'DZIŚ' ? ['#DBEAFE', '#60A5FA', '#1D4ED8'] : when === 'WCZORAJ' ? ['#FEF9C3', '#FACC15', '#854D0E'] : null;
+            if (tone) { force(box, 'background', tone[0]); force(box, 'border-color', tone[1]); force(box, 'color', tone[2]); }
             box.append('🚚 ');
             const first = document.createElement('span');
             first.className = 'm1-dlv';
