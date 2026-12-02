@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.22
+// @version      1.3.23
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1008,7 +1008,6 @@
                     const stock = data && data.stock ? data.stock[id] : undefined;
                     if (stock !== undefined && stock !== null) setM1(id, String(stock));
                     else if (!rows[id].m1Done) panelM1(id);
-                    setDeliveries(id, data ? ((data.deliveries || {})[id] || []) : null);
                 });
             };
             GM_xmlhttpRequest({
@@ -1051,9 +1050,80 @@
             return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
         }
         // Ilosc | data (od 1.3.21): "+5 | 25.11", przy innych niz PZ skrot rodzaju: "+1 | 24.11 ZW".
-        const dlvWhen = (x) => `${dayLabel(x.date)}${x.type !== 'PZ' ? ' ' + x.type : ''}`;
+        const dlvWhen = (x) => `${dayLabel(x.date)}${x.type ? ' ' + x.type : ''}`;
         const dlvText = (x) => `+${x.qty} | ${dlvWhen(x)}`;
-        const dlvTitle = (x) => `+${x.qty} szt. · ${x.type} ${x.doc} · ${x.date.slice(0, 16)}`;
+        const dlvTitle = (x) => `+${x.qty} szt. · ${x.date.slice(0, 16)} · ${x.who}${x.what ? ' – ' + x.what : ''}${x.doc ? ' · ' + x.doc : ''}`;
+
+        // --- Przychody z historii stanow IdoSell (od 1.3.23, decyzja Damiana): wiersze M1 z dodatnia zmiana z 30 dni.
+        // U nas przyjecia robi glownie Subiekt przez API ("dodanie do magazynu M1"), bez dokumentow magazynowych IdoSell.
+        const HIST_TTL = 5 * 60 * 1000;
+        const histQueue = [];
+        let histActive = 0;
+        function histCacheGet(idt) {
+            try { const c = JSON.parse(sessionStorage.getItem('m1hist:' + idt) || 'null'); return c && Date.now() - c.at < HIST_TTL ? c.list : undefined; } catch (e) { return undefined; }
+        }
+        function histCachePut(idt, list) { try { sessionStorage.setItem('m1hist:' + idt, JSON.stringify({ at: Date.now(), list })); } catch (e) { /* pelna pamiec - bez zapamietania */ } }
+        // HTML strony historii -> lista przychodow (najnowsze pierwsze) albo null, gdy nie ma tabeli.
+        function parseHistory(html) {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const norm = (t) => (t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            for (const table of doc.querySelectorAll('table')) {
+                const head = [...table.querySelectorAll('tr')].find(tr => [...tr.children].some(c => norm(c.textContent) === 'wartość zmiany'));
+                if (!head) continue;
+                const cols = [...head.children].map(c => norm(c.textContent));
+                const col = (name) => cols.findIndex(c => c === name);
+                const iDate = col('data'), iWho = col('zmiana dokonywana przez'), iWhat = col('dotyczy'), iDoc = col('numer dokumentu'), iStock = col('magazyn'), iChange = col('wartość zmiany');
+                if (iDate < 0 || iStock < 0 || iChange < 0) continue;
+                const since = Date.now() - 30 * 86400000;
+                const out = [];
+                [...table.querySelectorAll('tr')].forEach(tr => {
+                    if (tr === head) return;
+                    const td = [...tr.children].map(c => c.textContent.replace(/\s+/g, ' ').trim());
+                    if (td.length <= iChange) return;
+                    const qty = parseFloat(td[iChange].replace(',', '.').replace(/[^0-9.+-]/g, ''));
+                    const date = td[iDate];
+                    const t = new Date(date.replace(' ', 'T')).getTime();
+                    if (td[iStock].toUpperCase() !== 'M1' || !(qty > 0) || !(t >= since)) return;
+                    const what = iWhat >= 0 ? td[iWhat] : '';
+                    const who = iWho >= 0 ? td[iWho] : '';
+                    // skrot rodzaju tylko przy nietypowym przychodzie (zwykle "dodanie do magazynu" przez Subiekt - bez skrotu)
+                    const type = /^zamówienie/i.test(what) ? 'Zam.' : /dodanie do magazynu/i.test(what) ? '' : '';
+                    out.push({ qty: Math.round(qty * 1000) / 1000, date, who: who.replace(/\s*\(API:[^)]*\)/, ' (API)'), what, doc: iDoc >= 0 && td[iDoc] !== 'brak' ? td[iDoc] : '', type });
+                });
+                out.sort((a, b) => b.date.localeCompare(a.date));
+                return out.slice(0, 5);
+            }
+            return null;
+        }
+        function fetchHistory(idt, done) {
+            const get = (path, next) => GM_xmlhttpRequest({
+                method: 'GET',
+                url: `https://client6220.idosell.com${path}?idt=${idt}`,
+                timeout: 20000,
+                onload: (r) => { let list = null; try { list = parseHistory(r.responseText); } catch (e) { list = null; } list === null && next ? next() : done(list); },
+                onerror: () => next ? next() : done(null),
+                ontimeout: () => next ? next() : done(null),
+            });
+            get('/panel/product-quantity-history.php', () => get('/panel/app/product-quantity-history.php', null));
+        }
+        function pumpHistory() {
+            while (histActive < 4 && histQueue.length) {
+                const idt = histQueue.shift();
+                histActive++;
+                fetchHistory(idt, (list) => {
+                    histActive--;
+                    if (list) histCachePut(idt, list);
+                    setDeliveries(idt, list);
+                    pumpHistory();
+                });
+            }
+        }
+        function loadHistory(idt) {
+            const cached = histCacheGet(idt);
+            if (cached !== undefined) { setDeliveries(idt, cached); return; }
+            histQueue.push(idt);
+            pumpHistory();
+        }
 
         function setDeliveries(idt, list) {
             rows[idt].list = list === null ? null : list;
@@ -1071,10 +1141,10 @@
             if (!list || !list.length) {
                 box.classList.add('none');
                 box.textContent = list ? '🚚 -' : '🚚 ?';
-                box.title = list ? 'Brak przychodów na M1 w 30 dni' : 'Brak połączenia z CodeM0 (tylko w sieci firmy)';
+                box.title = list ? 'Brak przychodów na M1 w 30 dni' : 'Nie udało się odczytać historii stanów';
                 return;
             }
-            box.title = 'Przychody na M1 z 30 dni';
+            box.title = 'Przychody na M1 z 30 dni (historia stanów IdoSell)';
             box.append('🚚 ');
             const first = document.createElement('span');
             first.className = 'm1-dlv';
@@ -1159,6 +1229,7 @@
                     return;
                 }
                 rows[idt] = { pills: [pill], boxes: [box] };
+                loadHistory(idt);
                 queue.add(idt);
                 clearTimeout(qTimer);
                 qTimer = setTimeout(requestCodeM0, 150);
