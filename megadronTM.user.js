@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.14
+// @version      1.3.15
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1015,7 +1015,9 @@
             return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
         }
 
-        const dlvText = (x) => `+${x.qty} szt. ${dayLabel(x.date)}`;
+        // Rodzaj przychodu przy wpisie (PZ = zwykla dostawa, bez dopisku); od 1.3.15 tez zwroty (ZW) i PX.
+        const DLV_KIND = { ZW: 'zwrot', MM: 'MM', PW: 'PW', PX: 'PX' };
+        const dlvText = (x) => `+${x.qty} szt. ${dayLabel(x.date)}${DLV_KIND[x.type] ? ` (${DLV_KIND[x.type]})` : ''}`;
         const dlvTitle = (x) => `${x.type} ${x.doc}, ${x.date.slice(0, 16)}`;
 
         // Box "🚚 Dostawy" pod pigulka M1: ostatnia dostawa, starsze pod ▾; brak / brak polaczenia - szary box.
@@ -1024,10 +1026,10 @@
             box.className = 'm1-dlv-box';
             if (!list || !list.length) {
                 box.classList.add('none');
-                box.textContent = list ? '🚚 brak dostaw w 30 dni' : '🚚 dostawy: brak połączenia z CodeM0 – tylko w sieci firmy';
+                box.textContent = list ? '🚚 brak przychodów w 30 dni' : '🚚 przychody: brak połączenia z CodeM0 – tylko w sieci firmy';
                 return box;
             }
-            box.append('🚚 Dostawy: ');
+            box.append('🚚 Przychody: ');
             const first = document.createElement('span');
             first.className = 'm1-dlv';
             first.textContent = dlvText(list[0]);
@@ -1048,13 +1050,13 @@
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'm1-dlv-btn';
-            btn.textContent = `▾ +${n} wcześniej`;
-            btn.title = 'Wcześniejsze dostawy na M1 (30 dni)';
+            btn.textContent = `▾ +${n}`;
+            btn.title = 'Wcześniejsze przychody na M1 (30 dni)';
             box.classList.add('more');
             box.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                btn.textContent = more.classList.toggle('open') ? '▴ zwiń' : `▾ +${n} wcześniej`;
+                btn.textContent = more.classList.toggle('open') ? '▴' : `▾ +${n}`;
             });
             box.append(btn, more);
             return box;
