@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.20
+// @version      1.3.21
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1050,7 +1050,9 @@
             if (diff === 1) return 'wczoraj';
             return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
         }
-        const dlvText = (x) => `+${x.qty} ${dayLabel(x.date)}${x.type !== 'PZ' ? ' ' + x.type : ''}`;
+        // Ilosc | data (od 1.3.21): "+5 | 25.11", przy innych niz PZ skrot rodzaju: "+1 | 24.11 ZW".
+        const dlvWhen = (x) => `${dayLabel(x.date)}${x.type !== 'PZ' ? ' ' + x.type : ''}`;
+        const dlvText = (x) => `+${x.qty} | ${dlvWhen(x)}`;
         const dlvTitle = (x) => `+${x.qty} szt. · ${x.type} ${x.doc} · ${x.date.slice(0, 16)}`;
 
         function setDeliveries(idt, list) {
@@ -1076,7 +1078,10 @@
             box.append('🚚 ');
             const first = document.createElement('span');
             first.className = 'm1-dlv';
-            first.textContent = dlvText(list[0]);
+            const qty = document.createElement('span'); // najnowsza ilosc na czarno (prosba Damiana)
+            qty.textContent = `+${list[0].qty}`;
+            qty.style.setProperty('color', '#111', 'important');
+            first.append(qty, ` | ${dlvWhen(list[0])}`);
             first.title = dlvTitle(list[0]);
             box.appendChild(first);
             if (list.length < 2) return;
