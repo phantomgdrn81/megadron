@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.18
+// @version      1.3.19
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1058,9 +1058,14 @@
             rows[idt].dlvDone = true;
             rows[idt].boxes.forEach(b => fillBox(b, list));
         }
+        // Style panelu IdoSell nadpisuja display divow w komorce towaru - wazne ustawienia wprost na elemencie (od 1.3.19).
+        const force = (el, prop, val) => el.style.setProperty(prop, val, 'important');
         function fillBox(box, list) {
             box.className = 'm1-dlv-box';
             box.textContent = '';
+            box.onclick = null;
+            force(box, 'display', 'block');
+            force(box, 'width', 'fit-content');
             if (!list || !list.length) {
                 box.classList.add('none');
                 box.textContent = list ? '🚚 -' : '🚚 ?';
@@ -1078,8 +1083,10 @@
 
             const more = document.createElement('div');
             more.className = 'm1-dlv-list';
+            force(more, 'display', 'none');
             list.slice(1).forEach(x => {
                 const li = document.createElement('div');
+                force(li, 'display', 'block');
                 li.textContent = dlvText(x);
                 li.title = dlvTitle(x);
                 more.appendChild(li);
@@ -1088,12 +1095,15 @@
             const btn = document.createElement('span');
             btn.className = 'm1-dlv-btn';
             btn.setAttribute('role', 'button');
-            btn.textContent = `+${n}`;
+            btn.textContent = '▾';
+            btn.title = `Starsze przychody: ${n}`;
             box.classList.add('more');
             box.onclick = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                btn.textContent = more.classList.toggle('open') ? '▴' : `+${n}`;
+                const open = more.style.getPropertyValue('display') === 'none';
+                force(more, 'display', open ? 'block' : 'none');
+                btn.textContent = open ? '▴' : '▾';
             };
             box.append(btn, more);
         }
@@ -1120,6 +1130,8 @@
                 const box = document.createElement('div');
                 box.className = 'm1-dlv-box none';
                 box.textContent = '🚚 …';
+                force(box, 'display', 'block');
+                force(box, 'width', 'fit-content');
                 lokalizacjeP.insertAdjacentElement('afterend', pill);
                 pill.insertAdjacentElement('afterend', box);
 
