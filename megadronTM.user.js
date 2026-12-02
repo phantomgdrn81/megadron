@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.16
+// @version      1.3.17
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -950,12 +950,15 @@
 
         GM_addStyle(`
             /* Dostawy w osobnym boxie pod pigulka M1 (od 1.3.12, prosba Damiana) */
-            .m1-dlv-box { display:table; margin-top:4px; padding:2px 8px; border-radius:4px; font-size:12px;
+            /* Maly, zwijany box (od 1.3.17): domyslnie jedna linia z najnowszym przychodem, klik = cala lista.
+               Wszystko na spanach z wlasnymi stylami - style przyciskow panelu IdoSell nie rozdmuchuja go. */
+            .m1-dlv-box { display:block; width:fit-content; margin-top:3px; padding:0 6px; border-radius:4px; font-size:11px !important; line-height:18px !important;
                 background:#F0FDF4; border:1px solid #86EFAC; color:#15803d; }
             .m1-dlv-box.none { background:#F3F4F6; border-color:#D1D5DB; color:#6b7280; }
             .m1-dlv { font-weight:700; }
-            .m1-dlv-btn { border:0; background:none; padding:0 2px; margin-left:4px; cursor:pointer; color:#15803d; font-size:11px; line-height:1; }
-            .m1-dlv-list { display:none; margin:3px 0 1px; padding-left:22px; font-weight:600; }
+            .m1-dlv-btn { margin-left:4px; color:#15803d; font-size:10px; font-weight:700; user-select:none; }
+            .m1-dlv-list { display:none; margin:1px 0 2px; padding-left:16px; font-weight:600; font-size:11px !important; }
+            .m1-dlv-list div { font-size:11px !important; line-height:16px; }
             .m1-dlv-list.open { display:block; }
             .m1-dlv-box.more { cursor:pointer; }
         `);
@@ -1047,7 +1050,8 @@
                 box.textContent = list ? '🚚 brak przychodów w 30 dni' : '🚚 przychody: brak połączenia z CodeM0 – tylko w sieci firmy';
                 return box;
             }
-            box.append('🚚 Przychody: ');
+            box.title = 'Przychody na M1 z 30 dni (PZ, zwroty, MM...)';
+            box.append('🚚 ');
             const first = document.createElement('span');
             first.className = 'm1-dlv';
             first.textContent = dlvText(list[0]);
@@ -1065,9 +1069,9 @@
             });
             // Domyslnie tylko najnowsza; klik w box (albo strzalke) rozwija wczesniejsze (od 1.3.13).
             const n = list.length - 1;
-            const btn = document.createElement('button');
-            btn.type = 'button';
+            const btn = document.createElement('span');
             btn.className = 'm1-dlv-btn';
+            btn.setAttribute('role', 'button');
             btn.textContent = `▾ +${n}`;
             btn.title = 'Wcześniejsze przychody na M1 (30 dni)';
             box.classList.add('more');
