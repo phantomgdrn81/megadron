@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.24
+// @version      1.3.25
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1747,6 +1747,35 @@
               tbody.yui-dt-data > tr.tm-settle{transition:transform .15s ease;position:relative;z-index:2}
               .tm-order-reset{cursor:pointer;margin-left:3px;font-size:14px;line-height:1;color:#2563eb;vertical-align:middle}
               .tm-order-reset:hover{color:#1e40af}
+              td.yui-dt0-col-input .yui-dt-liner{text-align:center}
+              .tm-fold{display:block;width:14px;height:12px;margin:0 auto 3px;cursor:pointer;color:#7a828a;line-height:0}
+              .tm-fold:hover,.tm-fold-all:hover{color:#1e40af}
+              .tm-fold svg,.tm-fold-all svg{display:block;transition:transform .15s ease}
+              .tm-fold-all{cursor:pointer;display:inline-block;vertical-align:middle;margin-right:3px;color:#2563eb;line-height:0}
+              tr.tm-collapsed .tm-fold{display:inline-block;vertical-align:middle;margin:0 2px 0 0}
+              tr.tm-collapsed .tm-fold svg,.tm-fold-all.tm-all svg{transform:rotate(-90deg)}
+              tr.tm-collapsed .tm-grip{height:14px}
+              tr.tm-collapsed > td > .yui-dt-liner{padding-top:2px !important;padding-bottom:2px !important;max-height:18px;overflow:hidden;line-height:18px}
+              tr.tm-collapsed > td{padding-top:1px !important;padding-bottom:1px !important;vertical-align:middle}
+              tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;display:flex;align-items:center;justify-content:center;gap:2px}
+              tr.tm-collapsed > td.yui-dt0-col-input label{margin:0}
+              tr.tm-collapsed td.yui-dt0-col-payment_info > .yui-dt-liner{display:flex;align-items:center;gap:4px;white-space:nowrap}
+              tr.tm-collapsed .tm-courier-label,tr.tm-collapsed td.yui-dt0-col-deliverer br{display:none}
+              tr.tm-collapsed td img{max-height:16px;width:auto;vertical-align:middle}
+              .tm-mini{display:none}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner{font-size:0}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > *{display:none}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > .tm-mini{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px;line-height:18px}
+              .tm-mini-hov{cursor:default;color:#555;padding:0 3px;border-radius:3px;display:inline-flex;align-items:center;gap:2px}
+              .tm-mini-hov:hover{background:#e8f0fe;color:#1e40af}
+              .tm-mini-hov svg{display:block}
+              .tm-mini-none{color:#b0b0b0}
+              .tm-mini-status{font-weight:600}
+              .tm-fold-pop{position:fixed;z-index:100000;background:#fff;border:1px solid #c9ced4;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.25);padding:8px 10px;max-width:460px;max-height:70vh;overflow:auto;font-size:12px;text-align:left;pointer-events:none}
+              .tm-fold-pop ul{margin:0;padding:0;list-style:none}
+              .tm-fold-pop li{display:flex;gap:8px;align-items:center;margin:3px 0}
+              .tm-fold-pop img.pic{max-width:64px;max-height:64px}
+              .tm-fold-pop .tm-pop-note{white-space:pre-wrap;overflow-wrap:anywhere}
             `);
 
             const tbody = () => document.querySelector('tbody.yui-dt-data');
@@ -1793,6 +1822,190 @@
                 g.title = 'Przeciągnij, aby zmienić kolejność (tylko u Ciebie)';
                 (cell.querySelector('.yui-dt-liner') || cell).prepend(g);
             };
+
+            // ---------- ZWIJANIE ZAMÓWIEŃ (trójkąt nad łapką) – per zamówienie, klucz `${host}:rowCollapsed` ----------
+            // Zwinięty wiersz = klasa tr.tm-collapsed; komórki zostają, CSS przycina je do jednej linii,
+            // a zdjęcia / notatki / kwota / status dostają skrót .tm-mini (podgląd zdjęć i notatek po najechaniu).
+            const FKEY = location.host + ':rowCollapsed';
+            const loadFold = () => {
+                try { const v = JSON.parse(GM_getValue(FKEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+            };
+            const saveFold = (v) => GM_setValue(FKEY, JSON.stringify(v));
+            const TRI_SVG = '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1 3 L9 3 L5 8 Z" fill="currentColor"/></svg>';
+            const PHOTO_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>';
+            const NOTE_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>';
+            const NOTE_COLS = { attention_performing: 'Uwagi od klienta', attention_messenger: 'Uwagi dla kuriera', order_note: 'Notatka do zamówienia' };
+            const cellOf = (tr, col) => tr.querySelector('td.yui-dt0-col-' + col + ' > .yui-dt-liner');
+            const noteText = (liner) => {
+                const a = liner && liner.querySelector('a[data-function_delegate="TextareaEdit"]');
+                const t = a ? a.innerText.trim() : '';
+                return t === 'brak' ? '' : t;
+            };
+            // skrót do komórki; przebudowa tylko gdy zmienił się klucz (inaczej MutationObserver kręciłby się w kółko)
+            const setMini = (liner, key, build) => {
+                if (!liner) return;
+                liner.parentNode.classList.add('tm-has-mini');
+                let m = liner.querySelector(':scope > .tm-mini');
+                if (m && m.dataset.k === key) return;
+                if (!m) { m = document.createElement('span'); m.className = 'tm-mini'; liner.appendChild(m); }
+                m.dataset.k = key;
+                m.innerHTML = '';
+                build(m);
+            };
+            const buildMinis = (tr) => {
+                const info = cellOf(tr, 'order_info');
+                const amount = info && info.querySelector('a[data-function_delegate="PaymentsList"]');
+                const amt = amount ? amount.textContent.trim() : '';
+                setMini(info, amt, (m) => { m.textContent = amt; m.style.fontWeight = '600'; });
+
+                const prod = cellOf(tr, 'order_products');
+                if (prod) {
+                    const n = prod.querySelectorAll('ul.products_with_icons > li').length || prod.querySelectorAll('img').length;
+                    setMini(prod, 'p' + n, (m) => {
+                        const h = document.createElement('span');
+                        h.className = 'tm-mini-hov';
+                        h.dataset.pop = 'products';
+                        h.innerHTML = PHOTO_SVG + '<span>' + n + '</span>';
+                        m.appendChild(h);
+                    });
+                }
+
+                Object.keys(NOTE_COLS).forEach((col) => {
+                    const liner = cellOf(tr, col);
+                    if (!liner) return;
+                    const t = noteText(liner);
+                    const a = liner.querySelector('a[data-function_delegate="TextareaEdit"]');
+                    const color = a ? a.style.color : '';
+                    setMini(liner, 'n' + color + '|' + t, (m) => {
+                        if (!t) { m.innerHTML = '<span class="tm-mini-none">—</span>'; return; }
+                        const h = document.createElement('span');
+                        h.className = 'tm-mini-hov';
+                        h.dataset.pop = 'note';
+                        h.dataset.col = col;
+                        h.innerHTML = NOTE_SVG + '<span>notatka</span>';
+                        if (color) h.style.color = color;
+                        m.appendChild(h);
+                    });
+                });
+
+                const st = cellOf(tr, 'status');
+                if (st) {
+                    const span = st.querySelector('.list-status-span') || st.querySelector('.orders_bold');
+                    const word = span ? span.textContent.trim() : st.innerText.trim().split('\n')[0];
+                    setMini(st, 's' + word, (m) => {
+                        m.className = 'tm-mini tm-mini-status';
+                        m.textContent = word;
+                        if (span) { const c = getComputedStyle(span).borderLeftColor; if (c && !/rgba\(0, 0, 0, 0\)/.test(c)) m.style.color = c; }
+                    });
+                }
+            };
+            const addFold = (tr) => {
+                const liner = tr.cells[0] && (tr.cells[0].querySelector('.yui-dt-liner') || tr.cells[0]);
+                if (!liner || liner.querySelector('.tm-fold')) return;
+                const f = document.createElement('span');
+                f.className = 'tm-fold';
+                f.innerHTML = TRI_SVG;
+                liner.prepend(f);
+            };
+            const foldAllBtn = (rows, allFolded) => {
+                const th = document.querySelector('thead th.yui-dt0-col-input, thead th.yui-dt-first');
+                if (!th) return;
+                let b = th.querySelector('.tm-fold-all');
+                if (!b) {
+                    b = document.createElement('span');
+                    b.className = 'tm-fold-all';
+                    b.innerHTML = TRI_SVG;
+                    (th.querySelector('.yui-dt-liner') || th).prepend(b);
+                }
+                b.style.display = rows.length ? '' : 'none';
+                b.classList.toggle('tm-all', allFolded);
+                b.title = allFolded ? 'Rozwiń wszystkie zamówienia na stronie' : 'Zwiń wszystkie zamówienia na stronie';
+            };
+            const applyFold = (tb) => {
+                const f = loadFold();
+                const rows = rowsOf(tb);
+                let allFolded = rows.length > 0;
+                rows.forEach((tr) => {
+                    addFold(tr);
+                    const on = !!f[rowId(tr)];
+                    if (!on) allFolded = false;
+                    if (tr.classList.contains('tm-collapsed') !== on) tr.classList.toggle('tm-collapsed', on);
+                    const t = tr.querySelector('.tm-fold');
+                    const title = on ? 'Rozwiń zamówienie' : 'Zwiń zamówienie';
+                    if (t && t.title !== title) t.title = title;
+                    if (on) buildMinis(tr);
+                });
+                foldAllBtn(rows, allFolded);
+            };
+            const setFold = (ids, on) => {
+                const f = loadFold();
+                ids.forEach((id) => { if (on) f[id] = Date.now(); else delete f[id]; });
+                saveFold(f);
+                hidePop();
+                const tb = tbody();
+                if (tb) applyFold(tb);
+            };
+            // klik w trójkąt nie otwiera zamówienia i nie zaznacza checkboxa
+            const foldTarget = (e) => e.target.closest && e.target.closest('.tm-fold, .tm-fold-all');
+            ['pointerdown', 'mousedown', 'mouseup'].forEach((t) => document.addEventListener(t, (e) => { if (foldTarget(e)) e.stopPropagation(); }, true));
+            document.addEventListener('click', (e) => {
+                const el = foldTarget(e);
+                if (!el) return;
+                e.preventDefault(); e.stopPropagation();
+                const tb = tbody();
+                if (!tb) return;
+                if (el.classList.contains('tm-fold-all')) {
+                    const ids = idsOf(tb);
+                    const f = loadFold();
+                    setFold(ids, !ids.every((id) => f[id]));
+                } else {
+                    const tr = el.closest('tr');
+                    const id = tr && rowId(tr);
+                    if (id) setFold([id], !tr.classList.contains('tm-collapsed'));
+                }
+            }, true);
+
+            // podgląd zdjęć / notatki po najechaniu na skrót w zwiniętym wierszu
+            let pop = null;
+            function hidePop() { if (pop) { pop.remove(); pop = null; } }
+            document.addEventListener('mouseover', (e) => {
+                const h = e.target.closest && e.target.closest('.tm-mini-hov');
+                if (!h || (pop && pop.tmAnchor === h)) return;
+                hidePop();
+                const tr = h.closest('tr');
+                if (!tr) return;
+                const box = document.createElement('div');
+                box.className = 'tm-fold-pop';
+                if (h.dataset.pop === 'products') {
+                    const ul = tr.querySelector('td.yui-dt0-col-order_products ul.products_with_icons');
+                    if (!ul) return;
+                    box.appendChild(ul.cloneNode(true));
+                } else {
+                    const liner = cellOf(tr, h.dataset.col);
+                    const t = noteText(liner);
+                    if (!t) return;
+                    const head = document.createElement('div');
+                    head.style.cssText = 'font-weight:600;margin-bottom:4px;color:#555';
+                    head.textContent = NOTE_COLS[h.dataset.col] || 'Notatka';
+                    const body = document.createElement('div');
+                    body.className = 'tm-pop-note';
+                    body.textContent = t;
+                    box.append(head, body);
+                }
+                box.tmAnchor = h;
+                document.body.appendChild(box);
+                pop = box;
+                const r = h.getBoundingClientRect();
+                const w = box.offsetWidth, hh = box.offsetHeight;
+                box.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+                box.style.top = (r.bottom + 4 + hh > innerHeight ? Math.max(8, r.top - hh - 4) : r.bottom + 4) + 'px';
+            });
+            document.addEventListener('mouseout', (e) => {
+                if (!pop) return;
+                const to = e.relatedTarget;
+                if (!to || !pop.tmAnchor.contains(to)) { if (e.target.closest && e.target.closest('.tm-mini-hov') === pop.tmAnchor) hidePop(); }
+            });
+            window.addEventListener('scroll', hidePop, true);
 
             let natural = [];      // kolejność z IdoSell przy ostatnim wyświetleniu
             let lastApplied = '';  // kolejność, którą ostatnio ustawił skrypt
@@ -1847,6 +2060,7 @@
                 if (order.join() !== cur.join()) reorder(tb, order);
                 lastApplied = order.join();
                 resetBtn(!!all[key]);
+                applyFold(tb);
             };
 
             const saveOrder = (tb) => {
@@ -1893,6 +2107,10 @@
             let pruned = false;
             Object.keys(all0).forEach((k) => { if (!all0[k] || Date.now() - (all0[k].ts || 0) > TTL) { delete all0[k]; pruned = true; } });
             if (pruned) saveAll(all0);
+            // zwinięcia starsze niż 30 dni wypadają (zamówienie dawno zniknęło z list)
+            const f0 = loadFold();
+            const fk = Object.keys(f0).filter((id) => Date.now() - (f0[id] || 0) > TTL);
+            if (fk.length) { fk.forEach((id) => delete f0[id]); saveFold(f0); }
 
             // każde (ponowne) wyświetlenie listy przez IdoSell
             let timer = 0;
