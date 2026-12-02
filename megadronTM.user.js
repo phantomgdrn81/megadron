@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.13
+// @version      1.3.14
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1580,6 +1580,214 @@
         if (!['left', 'center', 'right', 'justify'].includes(noteAlign)) noteAlign = 'left';
         const alignStyle = GM_addStyle(`a[data-function_delegate="TextareaEdit"] { text-align: ${noteAlign}; }`);
         if (alignStyle) alignStyle.id = 'tm-note-align'; // zębatka w głównym oknie podmienia ten styl po „Zapisz”
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // LISTA ZAMÓWIEŃ – ŁAPKA DO PRZECIĄGANIA (własna kolejność, tylko u tej osoby)
+    // Kolejność per lista (filtry z adresu ramki + sortowanie kolumny), klucz `${host}:rowOrder`.
+    // Nowe zamówienia zostają na naturalnym miejscu, zniknięte (zmiana statusu) wypadają z zapisu.
+    // ════════════════════════════════════════════════════════════════════════
+    if (url.includes('/panel/orders-list.php')) {
+        // TM-ROWORDER-START
+        (() => {
+            const KEY = location.host + ':rowOrder';
+            const TTL = 30 * 864e5; // listy nieużywane 30 dni są usuwane
+            const loadAll = () => {
+                try { const v = JSON.parse(GM_getValue(KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+            };
+            const saveAll = (v) => GM_setValue(KEY, JSON.stringify(v));
+
+            GM_addStyle(`
+              .tm-grip{display:inline-block;width:8px;height:18px;margin:0 4px 0 0;vertical-align:middle;cursor:grab;touch-action:none;opacity:.45;
+                background-image:radial-gradient(circle,#333 1.2px,transparent 1.5px);background-size:4px 4px}
+              .tm-grip:hover{opacity:.95}
+              td.yui-dt0-col-input .yui-dt-liner{white-space:nowrap}
+              td.yui-dt0-col-input .yui-dt-liner > label{display:inline-block;vertical-align:middle}
+              tr.tm-dragging{outline:2px solid #3b82f6;outline-offset:-2px}
+              tr.tm-dragging > td{background:#e8f0fe !important}
+              body.tm-drag-active, body.tm-drag-active *{cursor:grabbing !important;user-select:none !important}
+              .tm-order-reset{cursor:pointer;margin-left:3px;font-size:14px;line-height:1;color:#2563eb;vertical-align:middle}
+              .tm-order-reset:hover{color:#1e40af}
+            `);
+
+            const tbody = () => document.querySelector('tbody.yui-dt-data');
+            const rowId = (tr) => { const c = tr.querySelector('input[name="idt[]"]'); return c ? String(c.value) : null; };
+            const rowsOf = (tb) => [...tb.rows].filter((r) => rowId(r));
+            const idsOf = (tb) => rowsOf(tb).map(rowId);
+            const multiPage = () => !!document.querySelector('a.yui-pg-next, a.yui-pg-previous, a.yui-pg-page');
+            const listKey = () => {
+                const parts = [...new URLSearchParams(location.search).entries()]
+                    // bez parametrów stronicowania, widoku i sortowania (sortowanie bierzemy z nagłówka tabeli)
+                    .filter(([k]) => !/^(page|view|sort|asc|dir|sklep|_|ts|rand)$/i.test(k))
+                    .map(([k, v]) => k + '=' + v).sort();
+                const th = document.querySelector('th.yui-dt-asc, th.yui-dt-desc');
+                const col = th ? ((th.className.match(/yui-dt\d*-col-(\w+)/) || [])[1] || '?') + (th.classList.contains('yui-dt-asc') ? '+' : '-') : '';
+                return parts.join('&') + '|' + col;
+            };
+            // zapisane zamówienia zajmują swoje miejsca w zapisanej kolejności, nowe zostają tam, gdzie postawił je IdoSell
+            const merge = (natural, saved) => {
+                const here = new Set(natural);
+                const savedHere = saved.filter((id) => here.has(id));
+                const inSaved = new Set(savedHere);
+                let i = 0;
+                return natural.map((id) => (inSaved.has(id) ? savedHere[i++] : id));
+            };
+            const stripes = (tb) => {
+                const rows = rowsOf(tb);
+                rows.forEach((r, i) => {
+                    r.classList.toggle('yui-dt-even', i % 2 === 0);
+                    r.classList.toggle('yui-dt-odd', i % 2 === 1);
+                    r.classList.toggle('yui-dt-first', i === 0);
+                    r.classList.toggle('yui-dt-last', i === rows.length - 1);
+                });
+            };
+            const reorder = (tb, order) => {
+                const map = new Map(rowsOf(tb).map((r) => [rowId(r), r]));
+                order.forEach((id) => { const r = map.get(id); if (r) tb.appendChild(r); });
+                stripes(tb);
+            };
+            const addGrip = (tr) => {
+                const cell = tr.cells[0];
+                if (!cell || cell.querySelector('.tm-grip')) return;
+                const g = document.createElement('span');
+                g.className = 'tm-grip';
+                g.title = 'Przeciągnij, aby zmienić kolejność (tylko u Ciebie)';
+                (cell.querySelector('.yui-dt-liner') || cell).prepend(g);
+            };
+
+            let natural = [];      // kolejność z IdoSell przy ostatnim wyświetleniu
+            let lastApplied = '';  // kolejność, którą ostatnio ustawił skrypt
+            let drag = null;
+
+            const resetBtn = (show) => {
+                const th = document.querySelector('thead th.yui-dt0-col-input, thead th.yui-dt-first');
+                if (!th) return;
+                let b = th.querySelector('.tm-order-reset');
+                if (!b) {
+                    b = document.createElement('span');
+                    b.className = 'tm-order-reset';
+                    b.textContent = '↺';
+                    b.title = 'Przywróć kolejność IdoSell na tej liście';
+                    b.addEventListener('click', (e) => {
+                        e.stopPropagation(); e.preventDefault();
+                        if (!confirm('Przywrócić kolejność IdoSell na tej liście?')) return;
+                        const all = loadAll(); delete all[listKey()]; saveAll(all);
+                        const tb = tbody();
+                        if (tb) { reorder(tb, natural); lastApplied = natural.join(); }
+                        b.style.display = 'none';
+                    });
+                    (th.querySelector('.yui-dt-liner') || th).appendChild(b);
+                }
+                b.style.display = show ? '' : 'none';
+            };
+
+            const apply = () => {
+                if (drag) return;
+                const tb = tbody();
+                if (!tb) return;
+                const rows = rowsOf(tb);
+                rows.forEach(addGrip);
+                const cur = rows.map(rowId);
+                if (cur.join() !== lastApplied) natural = cur; // IdoSell wyświetlił listę od nowa
+                const key = listKey();
+                const all = loadAll();
+                const ent = all[key];
+                let order = natural;
+                if (ent && Array.isArray(ent.ids)) {
+                    order = merge(natural, ent.ids);
+                    let changed = false;
+                    if (!multiPage()) { // cała lista na jednej stronie → zamówienia, których już nie ma, wypadają z zapisu
+                        const here = new Set(natural);
+                        const kept = ent.ids.filter((id) => here.has(id));
+                        if (kept.length !== ent.ids.length) { ent.ids = kept; changed = true; }
+                    }
+                    if (Date.now() - (ent.ts || 0) > 864e5) { ent.ts = Date.now(); changed = true; }
+                    if (!ent.ids.length) { delete all[key]; changed = true; }
+                    if (changed) saveAll(all);
+                }
+                if (order.join() !== cur.join()) reorder(tb, order);
+                lastApplied = order.join();
+                resetBtn(!!all[key]);
+            };
+
+            const saveOrder = (tb) => {
+                const page = idsOf(tb);
+                const pageSet = new Set(page);
+                const key = listKey();
+                const all = loadAll();
+                const prev = (all[key] && all[key].ids) || [];
+                const ids = (multiPage() ? prev.filter((id) => !pageSet.has(id)) : []).concat(page).slice(-3000);
+                all[key] = { ids, ts: Date.now() };
+                saveAll(all);
+                resetBtn(true);
+            };
+
+            // ---------- przeciąganie za łapkę ----------
+            const place = () => {
+                const { tr, tb, y } = drag;
+                const others = rowsOf(tb).filter((r) => r !== tr);
+                for (const r of others) {
+                    const b = r.getBoundingClientRect();
+                    if (y < b.top + b.height / 2) { if (tr.nextSibling !== r) tb.insertBefore(tr, r); return; }
+                }
+                const last = others[others.length - 1];
+                if (last && last.nextSibling !== tr) last.after(tr);
+            };
+            const autoScroll = () => {
+                if (!drag) return;
+                const edge = 60, h = window.innerHeight;
+                const dy = drag.y < edge ? -Math.ceil((edge - drag.y) / 3) : drag.y > h - edge ? Math.ceil((drag.y - (h - edge)) / 3) : 0;
+                if (dy) { window.scrollBy(0, dy); place(); }
+                drag.raf = requestAnimationFrame(autoScroll);
+            };
+            const end = (cancel) => {
+                if (!drag) return;
+                const d = drag;
+                drag = null;
+                cancelAnimationFrame(d.raf);
+                d.tr.classList.remove('tm-dragging');
+                document.body.classList.remove('tm-drag-active');
+                if (cancel) d.tb.insertBefore(d.tr, d.next && d.next.parentNode === d.tb ? d.next : null);
+                stripes(d.tb);
+                const now = idsOf(d.tb);
+                lastApplied = now.join();
+                if (!cancel && now.join() !== d.before) saveOrder(d.tb);
+            };
+            document.addEventListener('pointerdown', (e) => {
+                const g = e.target.closest && e.target.closest('.tm-grip');
+                if (!g || e.button !== 0) return;
+                const tr = g.closest('tr');
+                const tb = tr && tr.parentNode;
+                if (!tb || !tb.matches('tbody.yui-dt-data')) return;
+                e.preventDefault(); e.stopPropagation();
+                drag = { tr, tb, next: tr.nextSibling, y: e.clientY, before: idsOf(tb).join() };
+                tr.classList.add('tm-dragging');
+                document.body.classList.add('tm-drag-active');
+                try { g.setPointerCapture(e.pointerId); } catch (x) { /* bez przechwycenia też działa */ }
+                drag.raf = requestAnimationFrame(autoScroll);
+            }, true);
+            document.addEventListener('pointermove', (e) => { if (drag) { drag.y = e.clientY; place(); } }, true);
+            document.addEventListener('pointerup', () => end(false), true);
+            document.addEventListener('pointercancel', () => end(true), true);
+            document.addEventListener('keydown', (e) => { if (drag && e.key === 'Escape') { e.preventDefault(); end(true); } }, true);
+            document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.tm-grip')) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+            // porządki: listy nieużywane od 30 dni
+            const all0 = loadAll();
+            let pruned = false;
+            Object.keys(all0).forEach((k) => { if (!all0[k] || Date.now() - (all0[k].ts || 0) > TTL) { delete all0[k]; pruned = true; } });
+            if (pruned) saveAll(all0);
+
+            // każde (ponowne) wyświetlenie listy przez IdoSell
+            let timer = 0;
+            const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 60); };
+            const start = () => {
+                new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+                schedule();
+            };
+            if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+        })();
+        // TM-ROWORDER-END
     }
 
     // ════════════════════════════════════════════════════════════════════════
