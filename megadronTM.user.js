@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.11
+// @version      1.3.12
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -931,11 +931,14 @@
             background:#FDF5E6;border:1px solid #D2B48C;color:#721c24;`;
 
         GM_addStyle(`
-            .m1-dlv { color:#15803d; font-weight:600; margin-left:4px; }
-            .m1-dlv-btn { border:0; background:none; padding:0 2px; margin-left:2px; cursor:pointer; color:#15803d; font-size:11px; line-height:1; }
-            .m1-dlv-list { display:none; margin:3px 0 1px; padding-left:14px; color:#15803d; font-weight:600; }
+            /* Dostawy w osobnym boxie pod pigulka M1 (od 1.3.12, prosba Damiana) */
+            .m1-dlv-box { display:table; margin-top:4px; padding:2px 8px; border-radius:4px; font-size:12px;
+                background:#F0FDF4; border:1px solid #86EFAC; color:#15803d; }
+            .m1-dlv-box.none { background:#F3F4F6; border-color:#D1D5DB; color:#6b7280; }
+            .m1-dlv { font-weight:700; }
+            .m1-dlv-btn { border:0; background:none; padding:0 2px; margin-left:4px; cursor:pointer; color:#15803d; font-size:11px; line-height:1; }
+            .m1-dlv-list { display:none; margin:3px 0 1px; padding-left:22px; font-weight:600; }
             .m1-dlv-list.open { display:block; }
-            .m1-dlv-none { color:#6b7280; font-weight:400; margin-left:4px; }
         `);
 
         function fetchM1(idt, callback) {
@@ -1014,20 +1017,22 @@
         const dlvText = (x) => `+${x.qty} szt. ${dayLabel(x.date)}`;
         const dlvTitle = (x) => `${x.type} ${x.doc}, ${x.date.slice(0, 16)}`;
 
-        function addDeliveries(badge, list) {
+        // Box "🚚 Dostawy" pod pigulka M1: ostatnia dostawa, starsze pod ▾; brak / brak polaczenia - szary box.
+        function deliveriesBox(list) {
+            const box = document.createElement('div');
+            box.className = 'm1-dlv-box';
             if (!list || !list.length) {
-                const none = document.createElement('span');
-                none.className = 'm1-dlv-none';
-                none.textContent = list ? '(brak dostaw w 30 dni)' : '(dostawy: brak połączenia z CodeM0 – tylko w sieci firmy)';
-                badge.appendChild(none);
-                return;
+                box.classList.add('none');
+                box.textContent = list ? '🚚 brak dostaw w 30 dni' : '🚚 dostawy: brak połączenia z CodeM0 – tylko w sieci firmy';
+                return box;
             }
+            box.append('🚚 Dostawy: ');
             const first = document.createElement('span');
             first.className = 'm1-dlv';
-            first.textContent = `(${dlvText(list[0])})`;
+            first.textContent = dlvText(list[0]);
             first.title = dlvTitle(list[0]);
-            badge.appendChild(first);
-            if (list.length < 2) return;
+            box.appendChild(first);
+            if (list.length < 2) return box;
 
             const more = document.createElement('div');
             more.className = 'm1-dlv-list';
@@ -1047,7 +1052,8 @@
                 e.stopPropagation();
                 btn.textContent = more.classList.toggle('open') ? '▴' : '▾';
             });
-            badge.append(btn, more);
+            box.append(btn, more);
+            return box;
         }
 
         function makeBadgeM1(m1, idt) {
@@ -1059,7 +1065,8 @@
             d.className = 'm1-stock-badge';
             d.style.cssText = BADGE_CSS;
             d.innerHTML = `📦 M1: <strong>${displayM1}</strong>`;
-            fetchDeliveries(idt, (list) => addDeliveries(d, list));
+            // box wstawiany za pigulka (pigulka trafia na strone zaraz po powrocie z tej funkcji)
+            fetchDeliveries(idt, (list) => queueMicrotask(() => d.after(deliveriesBox(list))));
             return d;
         }
 
