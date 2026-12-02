@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.19
+// @version      1.3.20
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1084,6 +1084,7 @@
             const more = document.createElement('div');
             more.className = 'm1-dlv-list';
             force(more, 'display', 'none');
+            force(more, 'text-align', 'left');
             list.slice(1).forEach(x => {
                 const li = document.createElement('div');
                 force(li, 'display', 'block');
@@ -1132,8 +1133,16 @@
                 box.textContent = '🚚 …';
                 force(box, 'display', 'block');
                 force(box, 'width', 'fit-content');
-                lokalizacjeP.insertAdjacentElement('afterend', pill);
-                pill.insertAdjacentElement('afterend', box);
+                // Wspolna otoczka (od 1.3.20): idzie za wyrownaniem komorki jak dawna pigulka, box zawsze tuz pod M1 i na srodku pod nia.
+                const wrap = document.createElement('span');
+                wrap.className = 'm1-wrap';
+                force(wrap, 'display', 'inline-flex');
+                force(wrap, 'flex-direction', 'column');
+                force(wrap, 'align-items', 'center');
+                force(wrap, 'vertical-align', 'top');
+                force(pill, 'display', 'block');
+                wrap.append(pill, box);
+                lokalizacjeP.insertAdjacentElement('afterend', wrap);
 
                 const known = rows[idt];
                 if (known) { // ten sam towar drugi raz na stronie - te same dane
