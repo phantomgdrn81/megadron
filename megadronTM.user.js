@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.25
+// @version      1.3.26
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1752,20 +1752,21 @@
               .tm-fold:hover,.tm-fold-all:hover{color:#1e40af}
               .tm-fold svg,.tm-fold-all svg{display:block;transition:transform .15s ease}
               .tm-fold-all{cursor:pointer;display:inline-block;vertical-align:middle;margin-right:3px;color:#2563eb;line-height:0}
-              tr.tm-collapsed .tm-fold{display:inline-block;vertical-align:middle;margin:0 2px 0 0}
+              tr.tm-collapsed > td.yui-dt0-col-input{position:relative}
+              tr.tm-collapsed .tm-fold{position:absolute;left:1px;top:50%;width:10px;margin:-6px 0 0 0}
               tr.tm-collapsed .tm-fold svg,.tm-fold-all.tm-all svg{transform:rotate(-90deg)}
               tr.tm-collapsed .tm-grip{height:14px}
               tr.tm-collapsed > td > .yui-dt-liner{padding-top:2px !important;padding-bottom:2px !important;max-height:18px;overflow:hidden;line-height:18px}
               tr.tm-collapsed > td{padding-top:1px !important;padding-bottom:1px !important;vertical-align:middle}
-              tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;display:flex;align-items:center;justify-content:center;gap:2px}
+              tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;display:flex;align-items:center;justify-content:center;gap:0}
               tr.tm-collapsed > td.yui-dt0-col-input label{margin:0}
-              tr.tm-collapsed td.yui-dt0-col-payment_info > .yui-dt-liner{display:flex;align-items:center;gap:4px;white-space:nowrap}
-              tr.tm-collapsed .tm-courier-label,tr.tm-collapsed td.yui-dt0-col-deliverer br{display:none}
-              tr.tm-collapsed td img{max-height:16px;width:auto;vertical-align:middle}
               .tm-mini{display:none}
-              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner{font-size:0}
-              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > *{display:none}
-              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > .tm-mini{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px;line-height:18px}
+              /* oryginalna treść zostaje w układzie (opacity 0 – innerText dalej działa), więc szerokości kolumn są takie jak w rozwiniętej liście */
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner{position:relative}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > *{opacity:0;pointer-events:none}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > .tm-mini{opacity:1;pointer-events:auto;display:block;position:absolute;top:2px;left:0;right:0;padding-left:inherit;padding-right:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:18px}
+              .tm-mini > *{vertical-align:middle}
+              .tm-mini img{max-height:16px;width:auto;vertical-align:middle}
               .tm-mini-hov{cursor:default;color:#555;padding:0 3px;border-radius:3px;display:inline-flex;align-items:center;gap:2px}
               .tm-mini-hov:hover{background:#e8f0fe;color:#1e40af}
               .tm-mini-hov svg{display:block}
@@ -1887,6 +1888,32 @@
                         m.appendChild(h);
                     });
                 });
+
+                // kurier / płatność / źródło – mały klon grafiki (oryginał zostaje niewidoczny, trzyma szerokość kolumny)
+                const deliv = cellOf(tr, 'deliverer');
+                const dIcon = deliv && deliv.querySelector('img.delivery-icon, img');
+                if (dIcon) setMini(deliv, 'd' + dIcon.src, (m) => { m.appendChild(dIcon.cloneNode(false)); });
+
+                const pay = cellOf(tr, 'payment_info');
+                if (pay) {
+                    const ps = pay.querySelector('span.orders_status');
+                    const pi = pay.querySelector('img.order_payment');
+                    const pt = ps ? ps.textContent.trim() : '';
+                    // kolumna jest wąska – sama ikona płatności (słowo w podpowiedzi), bez ikony samo słowo
+                    setMini(pay, 'y' + pt + '|' + (pi ? pi.src : ''), (m) => {
+                        if (pi) { const c = pi.cloneNode(false); c.removeAttribute('id'); c.title = pt; m.appendChild(c); }
+                        else m.textContent = pt;
+                    });
+                }
+
+                const src = cellOf(tr, 'order_source');
+                if (src) {
+                    const si = src.querySelector('img');
+                    const stx = si ? '' : (src.innerText.trim().split('\n')[0] || '');
+                    setMini(src, 'o' + (si ? si.src : stx), (m) => {
+                        if (si) m.appendChild(si.cloneNode(false)); else m.textContent = stx;
+                    });
+                }
 
                 const st = cellOf(tr, 'status');
                 if (st) {
