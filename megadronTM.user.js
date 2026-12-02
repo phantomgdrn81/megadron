@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.15
+// @version      1.3.16
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -63,7 +63,8 @@
     }
 
     // Wiersz jedzie za kursorem, pozostałe robią miejsce. Ruch < 5 px = zwykły klik.
-    // o: { lift, settle, sorting, box, scale, onStart, onEnd, onRelease, onDrop(to) }
+    // o: { lift, settle, sorting, box, scale, autoScroll, onStart, onEnd, onRelease, onDrop(to) }
+    // autoScroll: lista przewija się razem ze stroną (kółko myszy, kursor przy krawędzi okna przewija stronę)
     function dragSort(e, items, i, o) {
         const el = items[i];
         const rects = items.map(x => x.getBoundingClientRect());
@@ -74,7 +75,17 @@
         const maxDy = rects[rects.length - 1].bottom - rects[i].bottom;
         const offset = n => n > i ? rects[n].bottom - rects[i].bottom : rects[n].top - rects[i].top;
         const y0 = e.clientY;
+        const sy = () => (o.autoScroll ? window.scrollY : 0);
+        const sy0 = sy();
+        let lastY = y0, raf = 0;
         let dragging = false, to = i;
+        const onScroll = () => { if (dragging) onMove({ clientY: lastY }); };
+        const tick = () => {
+            const edge = 60, vh = window.innerHeight;
+            const v = lastY < edge ? -Math.ceil((edge - lastY) / 3) : lastY > vh - edge ? Math.ceil((lastY - (vh - edge)) / 3) : 0;
+            if (v) window.scrollBy(0, v);
+            raf = requestAnimationFrame(tick);
+        };
 
         const place = n => items.forEach((x, j) => {
             if (j === i) return;
@@ -86,6 +97,8 @@
             window.removeEventListener('pointerup', onUp, true);
             window.removeEventListener('pointercancel', cancel, true);
             window.removeEventListener('keydown', onKey, true);
+            window.removeEventListener('scroll', onScroll, true);
+            cancelAnimationFrame(raf);
             o.box.classList.remove(o.sorting);
             if (o.onEnd) o.onEnd();
         };
@@ -96,7 +109,8 @@
         };
         const onKey = ev => { if (ev.key === 'Escape' && dragging) { ev.stopPropagation(); cancel(); } };
         const onMove = ev => {
-            const dy = ev.clientY - y0;
+            lastY = ev.clientY;
+            const dy = ev.clientY - y0 + (sy() - sy0);
             if (!dragging) {
                 if (Math.abs(dy) < 5) return;
                 dragging = true;
@@ -104,6 +118,10 @@
                 el.classList.add(o.lift);
                 o.box.classList.add(o.sorting);
                 window.addEventListener('keydown', onKey, true);
+                if (o.autoScroll) {
+                    window.addEventListener('scroll', onScroll, true);
+                    raf = requestAnimationFrame(tick);
+                }
             }
             const d = Math.max(minDy, Math.min(maxDy, dy));
             el.style.transform = `translateY(${d}px)` + (o.scale || '');
@@ -113,7 +131,7 @@
             if (n !== to) { to = n; place(to); }
         };
         const onUp = ev => {
-            if (!dragging && Math.abs(ev.clientY - y0) >= 5) onMove(ev); // szybki ruch
+            if (!dragging && Math.abs(ev.clientY - y0 + (sy() - sy0)) >= 5) onMove(ev); // szybki ruch
             finish();
             if (!dragging) return;
             if (o.onRelease) o.onRelease();
@@ -1605,9 +1623,11 @@
               .tm-grip:hover{opacity:.95}
               td.yui-dt0-col-input .yui-dt-liner{white-space:nowrap}
               td.yui-dt0-col-input .yui-dt-liner > label{display:inline-block;vertical-align:middle}
-              tr.tm-dragging{outline:2px solid #3b82f6;outline-offset:-2px}
-              tr.tm-dragging > td{background:#e8f0fe !important}
-              body.tm-drag-active, body.tm-drag-active *{cursor:grabbing !important;user-select:none !important}
+              body.tm-sorting tbody.yui-dt-data > tr{transition:transform .18s ease}
+              body.tm-sorting, body.tm-sorting *{cursor:grabbing !important;user-select:none !important}
+              tbody.yui-dt-data > tr.tm-lift{transition:none;position:relative;z-index:2;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+              tbody.yui-dt-data > tr.tm-lift > td{background:#e8f0fe !important}
+              tbody.yui-dt-data > tr.tm-settle{transition:transform .15s ease;position:relative;z-index:2}
               .tm-order-reset{cursor:pointer;margin-left:3px;font-size:14px;line-height:1;color:#2563eb;vertical-align:middle}
               .tm-order-reset:hover{color:#1e40af}
             `);
@@ -1724,54 +1744,31 @@
                 resetBtn(true);
             };
 
-            // ---------- przeciąganie za łapkę ----------
-            const place = () => {
-                const { tr, tb, y } = drag;
-                const others = rowsOf(tb).filter((r) => r !== tr);
-                for (const r of others) {
-                    const b = r.getBoundingClientRect();
-                    if (y < b.top + b.height / 2) { if (tr.nextSibling !== r) tb.insertBefore(tr, r); return; }
-                }
-                const last = others[others.length - 1];
-                if (last && last.nextSibling !== tr) last.after(tr);
-            };
-            const autoScroll = () => {
-                if (!drag) return;
-                const edge = 60, h = window.innerHeight;
-                const dy = drag.y < edge ? -Math.ceil((edge - drag.y) / 3) : drag.y > h - edge ? Math.ceil((drag.y - (h - edge)) / 3) : 0;
-                if (dy) { window.scrollBy(0, dy); place(); }
-                drag.raf = requestAnimationFrame(autoScroll);
-            };
-            const end = (cancel) => {
-                if (!drag) return;
-                const d = drag;
-                drag = null;
-                cancelAnimationFrame(d.raf);
-                d.tr.classList.remove('tm-dragging');
-                document.body.classList.remove('tm-drag-active');
-                if (cancel) d.tb.insertBefore(d.tr, d.next && d.next.parentNode === d.tb ? d.next : null);
-                stripes(d.tb);
-                const now = idsOf(d.tb);
-                lastApplied = now.join();
-                if (!cancel && now.join() !== d.before) saveOrder(d.tb);
-            };
+            // ---------- przeciąganie za łapkę – ta sama animacja co w panelu Statusów (dragSort) ----------
             document.addEventListener('pointerdown', (e) => {
                 const g = e.target.closest && e.target.closest('.tm-grip');
-                if (!g || e.button !== 0) return;
+                if (!g || e.button !== 0 || drag) return;
                 const tr = g.closest('tr');
                 const tb = tr && tr.parentNode;
                 if (!tb || !tb.matches('tbody.yui-dt-data')) return;
+                const items = rowsOf(tb);
+                const i = items.indexOf(tr);
+                if (items.length < 2 || i < 0) return;
                 e.preventDefault(); e.stopPropagation();
-                drag = { tr, tb, next: tr.nextSibling, y: e.clientY, before: idsOf(tb).join() };
-                tr.classList.add('tm-dragging');
-                document.body.classList.add('tm-drag-active');
-                try { g.setPointerCapture(e.pointerId); } catch (x) { /* bez przechwycenia też działa */ }
-                drag.raf = requestAnimationFrame(autoScroll);
+                dragSort(e, items, i, {
+                    lift: 'tm-lift', settle: 'tm-settle', sorting: 'tm-sorting', box: document.body, autoScroll: true,
+                    onStart: () => { drag = true; },
+                    onEnd: () => { drag = false; },
+                    onDrop: (to) => {
+                        tr.classList.remove('tm-settle');
+                        items.forEach((x) => { x.style.transform = ''; });
+                        if (to !== i) tb.insertBefore(tr, to > i ? items[to].nextSibling : items[to]);
+                        stripes(tb);
+                        lastApplied = idsOf(tb).join();
+                        if (to !== i) saveOrder(tb);
+                    },
+                });
             }, true);
-            document.addEventListener('pointermove', (e) => { if (drag) { drag.y = e.clientY; place(); } }, true);
-            document.addEventListener('pointerup', () => end(false), true);
-            document.addEventListener('pointercancel', () => end(true), true);
-            document.addEventListener('keydown', (e) => { if (drag && e.key === 'Escape') { e.preventDefault(); end(true); } }, true);
             document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.tm-grip')) { e.preventDefault(); e.stopPropagation(); } }, true);
 
             // porządki: listy nieużywane od 30 dni
