@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.21
+// @version      1.3.22
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1081,6 +1081,7 @@
             const qty = document.createElement('span'); // najnowsza ilosc na czarno (prosba Damiana)
             qty.textContent = `+${list[0].qty}`;
             qty.style.setProperty('color', '#111', 'important');
+            qty.style.setProperty('font-weight', '800', 'important'); // pogrubiona (styl panelu moze zdejmowac bold)
             first.append(qty, ` | ${dlvWhen(list[0])}`);
             first.title = dlvTitle(list[0]);
             box.appendChild(first);
