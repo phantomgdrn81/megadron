@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.17
+// @version      1.3.18
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -939,31 +939,33 @@
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // STAN M1 PRZY PAKOWANIU (+ dostawy na M1 z 30 dni z CodeM0, tylko w sieci firmy)
+    // STAN M1 + PRZYCHODY NA M1 (30 dni) PRZY PAKOWANIU - z CodeM0, tylko w sieci firmy
     // ════════════════════════════════════════════════════════════════════════
+    // Od 1.3.18 (szybkosc): jedno zbiorcze zapytanie do CodeM0 po stany M1 i przychody wszystkich towarow ze strony.
+    // Panel IdoSell (wolna strona tabel karty towaru) tylko zapasowo: brak polaczenia z CodeM0 albo brak stanu towaru.
 
     if (url.includes('/order-verification.php')) { // /panel/ i /panel/app/
 
         const CODEM0 = 'http://192.168.0.200:3100';
-        const BADGE_CSS = `margin-top:4px;padding:2px 8px;border-radius:4px;font-size:12px;display:inline-block;
-            background:#FDF5E6;border:1px solid #D2B48C;color:#721c24;`;
+        const FIRST_WAIT = 8000; // po tylu ms bez odpowiedzi CodeM0 stany ida z panelu (przychody czekaja dalej)
 
         GM_addStyle(`
-            /* Dostawy w osobnym boxie pod pigulka M1 (od 1.3.12, prosba Damiana) */
-            /* Maly, zwijany box (od 1.3.17): domyslnie jedna linia z najnowszym przychodem, klik = cala lista.
-               Wszystko na spanach z wlasnymi stylami - style przyciskow panelu IdoSell nie rozdmuchuja go. */
+            .m1-stock-badge { margin-top:4px; padding:2px 8px; border-radius:4px; font-size:12px; display:inline-block;
+                background:#FDF5E6; border:1px solid #D2B48C; color:#721c24; }
+            /* Maly, zwijany box przychodow pod pigulka M1: najnowszy wpis, klik = reszta. Same spany - style panelu go nie rozdmuchuja. */
             .m1-dlv-box { display:block; width:fit-content; margin-top:3px; padding:0 6px; border-radius:4px; font-size:11px !important; line-height:18px !important;
                 background:#F0FDF4; border:1px solid #86EFAC; color:#15803d; }
             .m1-dlv-box.none { background:#F3F4F6; border-color:#D1D5DB; color:#6b7280; }
+            .m1-dlv-box.more { cursor:pointer; }
             .m1-dlv { font-weight:700; }
             .m1-dlv-btn { margin-left:4px; color:#15803d; font-size:10px; font-weight:700; user-select:none; }
             .m1-dlv-list { display:none; margin:1px 0 2px; padding-left:16px; font-weight:600; font-size:11px !important; }
             .m1-dlv-list div { font-size:11px !important; line-height:16px; }
             .m1-dlv-list.open { display:block; }
-            .m1-dlv-box.more { cursor:pointer; }
         `);
 
-        function fetchM1(idt, callback) {
+        // --- Stan M1 z panelu (zapas) ---
+        function fetchM1Panel(idt, callback) {
             GM_xmlhttpRequest({
                 method: 'POST',
                 url: `https://client6220.idosell.com/panel/ajax/product-edit-aceform-tables.php?name=quantity&idt=${idt}&filtered=false`,
@@ -976,88 +978,103 @@
                 onload: function (response) {
                     try {
                         const doc = new DOMParser().parseFromString(response.responseText, 'text/html');
-                        let row = null;
-                        doc.querySelectorAll('table tbody tr').forEach(r => {
-                            const cells = r.querySelectorAll('td');
-                            if (!row && cells.length >= 2 && cells[1].textContent.trim() !== '' && cells[1].textContent.trim() !== '-') row = r;
-                        });
-                        if (!row) { callback(null); return; }
-                        const cells = row.querySelectorAll('td');
-                        callback(cells[1] ? cells[1].textContent.trim() : null);
-                    } catch (e) {
-                        callback(null);
-                    }
+                        const qty = [...doc.querySelectorAll('table tbody tr')]
+                            .map(tr => tr.querySelectorAll('td')[1]?.textContent.trim())
+                            .find(v => v && v !== '-');
+                        callback(qty || null);
+                    } catch (e) { callback(null); }
                 },
                 onerror: function () { callback(null); }
             });
         }
 
-        // Dostawy z CodeM0: jedno zapytanie na wszystkie towary ze strony.
-        const dlvCache = {};    // idt -> lista dostaw
-        const dlvWaiting = {};  // idt -> [callback]
-        let dlvTimer = null;
+        // --- CodeM0: jedno zapytanie na wszystkie towary (zbierane przez 150 ms) ---
+        const rows = {};   // idt -> { pills: [], boxes: [], m1, list } (ten sam towar moze byc w kilku wierszach)
+        const queue = new Set();
+        let qTimer = null;
 
-        function fetchDeliveries(idt, callback) {
-            if (dlvCache[idt]) { callback(dlvCache[idt]); return; }
-            (dlvWaiting[idt] = dlvWaiting[idt] || []).push(callback);
-            clearTimeout(dlvTimer);
-            dlvTimer = setTimeout(sendDeliveries, 300);
-        }
-
-        function sendDeliveries() {
-            const waiting = Object.assign({}, dlvWaiting);
-            Object.keys(dlvWaiting).forEach(k => delete dlvWaiting[k]);
-            const ids = Object.keys(waiting);
+        function requestCodeM0() {
+            const ids = [...queue];
+            queue.clear();
             if (!ids.length) return;
-            // data = null -> brak polaczenia z CodeM0 (poza siecia firmy); wtedy bez zapamietywania.
-            const done = (data) => ids.forEach(id => {
-                const list = data ? (data[id] || []) : null;
-                if (data) dlvCache[id] = list;
-                waiting[id].forEach(cb => cb(list));
-            });
+            let answered = false;
+            // CodeM0 nie odpowiada szybko (np. pierwsze wczytanie po restarcie) -> stany z panelu, przychody czekaja.
+            const slow = setTimeout(() => ids.forEach(id => { if (!rows[id].m1Done) panelM1(id); }), FIRST_WAIT);
+            const done = (data) => {
+                if (answered) return;
+                answered = true;
+                clearTimeout(slow);
+                ids.forEach(id => {
+                    const stock = data && data.stock ? data.stock[id] : undefined;
+                    if (stock !== undefined && stock !== null) setM1(id, String(stock));
+                    else if (!rows[id].m1Done) panelM1(id);
+                    setDeliveries(id, data ? ((data.deliveries || {})[id] || []) : null);
+                });
+            };
             GM_xmlhttpRequest({
                 method: 'GET',
                 url: `${CODEM0}/api/m1-deliveries?ids=${ids.join(',')}`,
-                timeout: 60000, // pierwsze wczytanie 30 dni po restarcie CodeM0 moze chwile trwac
-                onload: (r) => { try { done(JSON.parse(r.responseText).deliveries || {}); } catch (e) { done(null); } },
+                timeout: 60000,
+                onload: (r) => { try { done(JSON.parse(r.responseText)); } catch (e) { done(null); } },
                 onerror: () => done(null),
                 ontimeout: () => done(null),
             });
         }
 
-        // "2026-11-11 09:05:00" -> "dzisiaj" / "wczoraj" / "09.11"
+        // --- Pigulka M1 ---
+        function m1Html(m1) {
+            if (m1 === null || m1 === undefined) return '-';
+            if (m1 === 'jest') return '<i> elektronicznie </i>';
+            return parseInt(m1, 10) === 0 ? 'BRAK' : m1;
+        }
+        function setM1(idt, m1) {
+            const r = rows[idt];
+            r.m1Done = true;
+            r.m1 = m1;
+            r.pills.forEach(p => { p.innerHTML = `📦 M1: <strong>${m1Html(m1)}</strong>`; });
+        }
+        function panelM1(idt) {
+            if (rows[idt].m1Panel) return;
+            rows[idt].m1Panel = true;
+            fetchM1Panel(idt, m1 => setM1(idt, m1));
+        }
+
+        // --- Box przychodow (teksty minimalne, szczegoly w podpowiedzi) ---
+        // "2026-11-11 09:05:00" -> "dziś" / "wczoraj" / "09.11"
         function dayLabel(date) {
             const d = new Date(date.replace(' ', 'T'));
             const today = new Date(); today.setHours(0, 0, 0, 0);
             const day = new Date(d); day.setHours(0, 0, 0, 0);
             const diff = Math.round((today - day) / 86400000);
-            if (diff === 0) return 'dzisiaj';
+            if (diff === 0) return 'dziś';
             if (diff === 1) return 'wczoraj';
             return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
         }
+        const dlvText = (x) => `+${x.qty} ${dayLabel(x.date)}${x.type !== 'PZ' ? ' ' + x.type : ''}`;
+        const dlvTitle = (x) => `+${x.qty} szt. · ${x.type} ${x.doc} · ${x.date.slice(0, 16)}`;
 
-        // Rodzaj przychodu przy wpisie (PZ = zwykla dostawa, bez dopisku); od 1.3.15 tez zwroty (ZW) i PX.
-        const DLV_KIND = { ZW: 'zwrot', MM: 'MM', PW: 'PW', PX: 'PX' };
-        const dlvText = (x) => `+${x.qty} szt. ${dayLabel(x.date)}${DLV_KIND[x.type] ? ` (${DLV_KIND[x.type]})` : ''}`;
-        const dlvTitle = (x) => `${x.type} ${x.doc}, ${x.date.slice(0, 16)}`;
-
-        // Box "🚚 Dostawy" pod pigulka M1: ostatnia dostawa, starsze pod ▾; brak / brak polaczenia - szary box.
-        function deliveriesBox(list) {
-            const box = document.createElement('div');
+        function setDeliveries(idt, list) {
+            rows[idt].list = list === null ? null : list;
+            rows[idt].dlvDone = true;
+            rows[idt].boxes.forEach(b => fillBox(b, list));
+        }
+        function fillBox(box, list) {
             box.className = 'm1-dlv-box';
+            box.textContent = '';
             if (!list || !list.length) {
                 box.classList.add('none');
-                box.textContent = list ? '🚚 brak przychodów w 30 dni' : '🚚 przychody: brak połączenia z CodeM0 – tylko w sieci firmy';
-                return box;
+                box.textContent = list ? '🚚 -' : '🚚 ?';
+                box.title = list ? 'Brak przychodów na M1 w 30 dni' : 'Brak połączenia z CodeM0 (tylko w sieci firmy)';
+                return;
             }
-            box.title = 'Przychody na M1 z 30 dni (PZ, zwroty, MM...)';
+            box.title = 'Przychody na M1 z 30 dni';
             box.append('🚚 ');
             const first = document.createElement('span');
             first.className = 'm1-dlv';
             first.textContent = dlvText(list[0]);
             first.title = dlvTitle(list[0]);
             box.appendChild(first);
-            if (list.length < 2) return box;
+            if (list.length < 2) return;
 
             const more = document.createElement('div');
             more.className = 'm1-dlv-list';
@@ -1067,37 +1084,21 @@
                 li.title = dlvTitle(x);
                 more.appendChild(li);
             });
-            // Domyslnie tylko najnowsza; klik w box (albo strzalke) rozwija wczesniejsze (od 1.3.13).
             const n = list.length - 1;
             const btn = document.createElement('span');
             btn.className = 'm1-dlv-btn';
             btn.setAttribute('role', 'button');
-            btn.textContent = `▾ +${n}`;
-            btn.title = 'Wcześniejsze przychody na M1 (30 dni)';
+            btn.textContent = `+${n}`;
             box.classList.add('more');
-            box.addEventListener('click', (e) => {
+            box.onclick = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                btn.textContent = more.classList.toggle('open') ? '▴' : `▾ +${n}`;
-            });
+                btn.textContent = more.classList.toggle('open') ? '▴' : `+${n}`;
+            };
             box.append(btn, more);
-            return box;
         }
 
-        function makeBadgeM1(m1, idt) {
-            let displayM1 = m1 !== null ? m1 : '-';
-            if (m1 === 'jest') displayM1 = '<i> elektronicznie </i>';
-            if (parseInt(m1, 10) === 0 || m1 === '0') displayM1 = 'BRAK';
-
-            const d = document.createElement('div');
-            d.className = 'm1-stock-badge';
-            d.style.cssText = BADGE_CSS;
-            d.innerHTML = `📦 M1: <strong>${displayM1}</strong>`;
-            // box wstawiany za pigulka (pigulka trafia na strone zaraz po powrocie z tej funkcji)
-            fetchDeliveries(idt, (list) => queueMicrotask(() => d.after(deliveriesBox(list))));
-            return d;
-        }
-
+        // --- Wiersze towarow: od razu pigulka + box, dane jednym zapytaniem ---
         function processLinksM1() {
             document.querySelectorAll('a[onclick*="showProductInfo"]').forEach(a => {
                 if (a.dataset.m1processed) return;
@@ -1110,28 +1111,34 @@
                 const tr = a.closest('tr');
                 const nameTd = tr && tr.querySelector('td[class*="col-name"]');
                 if (!nameTd) return;
+                const lokalizacjeP = [...nameTd.querySelectorAll('p')].find(p => p.textContent.includes('Lokalizacje:'));
+                if (!lokalizacjeP || lokalizacjeP.parentElement.querySelector('.m1-stock-badge')) return;
 
-                let lokalizacjeP = null;
-                nameTd.querySelectorAll('p').forEach(p => {
-                    if (!lokalizacjeP && p.textContent.includes('Lokalizacje:')) lokalizacjeP = p;
-                });
-                if (!lokalizacjeP) return;
-                if (lokalizacjeP.parentElement.querySelector('.m1-stock-badge')) return;
+                const pill = document.createElement('div');
+                pill.className = 'm1-stock-badge';
+                pill.innerHTML = '📦 M1: <strong>…</strong>';
+                const box = document.createElement('div');
+                box.className = 'm1-dlv-box none';
+                box.textContent = '🚚 …';
+                lokalizacjeP.insertAdjacentElement('afterend', pill);
+                pill.insertAdjacentElement('afterend', box);
 
-                const placeholder = document.createElement('div');
-                placeholder.className = 'm1-stock-badge';
-                placeholder.style.cssText = BADGE_CSS;
-                placeholder.innerHTML = '📦 M1: <strong>ładowanie…</strong>';
-                lokalizacjeP.insertAdjacentElement('afterend', placeholder);
-
-                fetchM1(idt, function (m1) {
-                    placeholder.replaceWith(makeBadgeM1(m1, idt));
-                });
+                const known = rows[idt];
+                if (known) { // ten sam towar drugi raz na stronie - te same dane
+                    known.pills.push(pill);
+                    known.boxes.push(box);
+                    if (known.m1Done) pill.innerHTML = `📦 M1: <strong>${m1Html(known.m1)}</strong>`;
+                    if (known.dlvDone) fillBox(box, known.list);
+                    return;
+                }
+                rows[idt] = { pills: [pill], boxes: [box] };
+                queue.add(idt);
+                clearTimeout(qTimer);
+                qTimer = setTimeout(requestCodeM0, 150);
             });
         }
 
-        const observerM1 = new MutationObserver(processLinksM1);
-        observerM1.observe(document.documentElement, { childList: true, subtree: true });
+        new MutationObserver(processLinksM1).observe(document.documentElement, { childList: true, subtree: true });
         processLinksM1();
     }
 
