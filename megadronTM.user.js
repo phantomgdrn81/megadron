@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.12
+// @version      1.3.13
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -939,6 +939,7 @@
             .m1-dlv-btn { border:0; background:none; padding:0 2px; margin-left:4px; cursor:pointer; color:#15803d; font-size:11px; line-height:1; }
             .m1-dlv-list { display:none; margin:3px 0 1px; padding-left:22px; font-weight:600; }
             .m1-dlv-list.open { display:block; }
+            .m1-dlv-box.more { cursor:pointer; }
         `);
 
         function fetchM1(idt, callback) {
@@ -1042,15 +1043,18 @@
                 li.title = dlvTitle(x);
                 more.appendChild(li);
             });
+            // Domyslnie tylko najnowsza; klik w box (albo strzalke) rozwija wczesniejsze (od 1.3.13).
+            const n = list.length - 1;
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'm1-dlv-btn';
-            btn.textContent = '▾';
+            btn.textContent = `▾ +${n} wcześniej`;
             btn.title = 'Wcześniejsze dostawy na M1 (30 dni)';
-            btn.addEventListener('click', (e) => {
+            box.classList.add('more');
+            box.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                btn.textContent = more.classList.toggle('open') ? '▴' : '▾';
+                btn.textContent = more.classList.toggle('open') ? '▴ zwiń' : `▾ +${n} wcześniej`;
             });
             box.append(btn, more);
             return box;
