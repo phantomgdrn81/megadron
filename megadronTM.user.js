@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.26
+// @version      1.3.27
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1752,14 +1752,15 @@
               .tm-fold:hover,.tm-fold-all:hover{color:#1e40af}
               .tm-fold svg,.tm-fold-all svg{display:block;transition:transform .15s ease}
               .tm-fold-all{cursor:pointer;display:inline-block;vertical-align:middle;margin-right:3px;color:#2563eb;line-height:0}
-              tr.tm-collapsed > td.yui-dt0-col-input{position:relative}
-              tr.tm-collapsed .tm-fold{position:absolute;left:1px;top:50%;width:10px;margin:-6px 0 0 0}
+              tr.tm-collapsed .tm-fold{grid-area:f;width:8px;height:6px;margin:0 auto}
+              tr.tm-collapsed .tm-fold svg{width:8px;height:8px;margin-top:-1px}
               tr.tm-collapsed .tm-fold svg,.tm-fold-all.tm-all svg{transform:rotate(-90deg)}
-              tr.tm-collapsed .tm-grip{height:14px}
+              tr.tm-collapsed .tm-grip{grid-area:g;height:10px;margin:0 auto}
               tr.tm-collapsed > td > .yui-dt-liner{padding-top:2px !important;padding-bottom:2px !important;max-height:18px;overflow:hidden;line-height:18px}
               tr.tm-collapsed > td{padding-top:1px !important;padding-bottom:1px !important;vertical-align:middle}
-              tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;display:flex;align-items:center;justify-content:center;gap:0}
-              tr.tm-collapsed > td.yui-dt0-col-input label{margin:0}
+              /* trójkąt nad łapką, checkbox obok */
+              tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;display:grid;grid-template-areas:"f c" "g c";align-items:center;justify-content:center;column-gap:3px;line-height:0}
+              tr.tm-collapsed > td.yui-dt0-col-input label{grid-area:c;margin:0}
               .tm-mini{display:none}
               /* oryginalna treść zostaje w układzie (opacity 0 – innerText dalej działa), więc szerokości kolumn są takie jak w rozwiniętej liście */
               tr.tm-collapsed td.tm-has-mini > .yui-dt-liner{position:relative}
@@ -1964,13 +1965,15 @@
                 });
                 foldAllBtn(rows, allFolded);
             };
-            const setFold = (ids, on) => {
+            // tb = tabela klikniętego wiersza (tbody() może zwrócić inną tabelę)
+            const setFold = (ids, on, tb) => {
                 const f = loadFold();
                 ids.forEach((id) => { if (on) f[id] = Date.now(); else delete f[id]; });
                 saveFold(f);
                 hidePop();
-                const tb = tbody();
-                if (tb) applyFold(tb);
+                const set = new Set(ids);
+                rowsOf(tb).forEach((tr) => { if (set.has(rowId(tr))) tr.classList.toggle('tm-collapsed', on); });
+                applyFold(tb);
             };
             // klik w trójkąt nie otwiera zamówienia i nie zaznacza checkboxa
             const foldTarget = (e) => e.target.closest && e.target.closest('.tm-fold, .tm-fold-all');
@@ -1979,16 +1982,17 @@
                 const el = foldTarget(e);
                 if (!el) return;
                 e.preventDefault(); e.stopPropagation();
-                const tb = tbody();
-                if (!tb) return;
                 if (el.classList.contains('tm-fold-all')) {
+                    const t = el.closest('table');
+                    const tb = (t && t.querySelector('tbody.yui-dt-data')) || tbody();
+                    if (!tb) return;
                     const ids = idsOf(tb);
                     const f = loadFold();
-                    setFold(ids, !ids.every((id) => f[id]));
+                    setFold(ids, !ids.every((id) => f[id]), tb);
                 } else {
                     const tr = el.closest('tr');
                     const id = tr && rowId(tr);
-                    if (id) setFold([id], !tr.classList.contains('tm-collapsed'));
+                    if (id) setFold([id], !tr.classList.contains('tm-collapsed'), tr.parentNode);
                 }
             }, true);
 
