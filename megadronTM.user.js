@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.29
+// @version      1.3.30
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1691,9 +1691,9 @@
               tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;line-height:0}
               .tm-mini{display:none}
               /* oryginalna treść zostaje w układzie (opacity 0 – innerText dalej działa), więc szerokości kolumn są takie jak w rozwiniętej liście */
-              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner{position:relative}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner{position:relative;color:transparent} /* goły tekst (np. „Ilość towarów…”) też znika */
               tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > *{opacity:0;pointer-events:none}
-              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > .tm-mini{opacity:1;pointer-events:auto;display:block;position:absolute;top:2px;left:0;right:0;padding-left:inherit;padding-right:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:26px}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > .tm-mini{opacity:1;pointer-events:auto;display:block;position:absolute;top:2px;left:0;right:0;padding-left:inherit;padding-right:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:26px;color:#222}
               .tm-mini > *{vertical-align:middle}
               .tm-mini img{max-height:18px;width:auto;vertical-align:middle}
               .tm-mini-hov{cursor:default;color:#555;padding:0 3px;border-radius:3px;display:inline-flex;align-items:center;gap:2px}
@@ -1710,6 +1710,8 @@
               .tm-fold-pop li{display:flex;gap:8px;align-items:center;margin:3px 0}
               .tm-fold-pop img{max-width:64px;max-height:64px}
               .tm-fold-pop li + li{border-top:1px solid #eef0f2;padding-top:3px}
+              .tm-fold-pop .tm-pop-wait{color:#777}
+              .tm-fold-pop .tm-pop-row{display:flex;gap:8px;align-items:center;margin:3px 0}
               .tm-fold-pop .tm-pop-note{white-space:pre-wrap;overflow-wrap:anywhere}
             `);
 
@@ -1780,9 +1782,12 @@
                 build(m);
             };
             // towary w komórce: pozycje list .products_with_icons, bez listy – zdjęcia (bez naszego skrótu)
+            // >3 towary: IdoSell pokazuje tylko „Ilość towarów przypisanych do zamówienia: <b>6</b> (<b>9</b> szt.)” i link „Lista towarów”
             const prodCount = (liner) => {
                 const li = liner.querySelectorAll('ul.products_with_icons > li').length;
                 if (li) return li;
+                const m = liner.textContent.match(/przypisanych do zam\S*:\s*(\d+)/i);
+                if (m) return +m[1];
                 return [...liner.querySelectorAll('img')].filter((i) => !i.closest('.tm-mini')).length;
             };
             const buildMinis = (tr) => {
@@ -1935,13 +1940,55 @@
                 const c = el.cloneNode(true);
                 c.querySelectorAll('.tm-mini, script').forEach((x) => x.remove());
                 [c, ...c.querySelectorAll('[id]')].forEach((x) => x.removeAttribute && x.removeAttribute('id'));
-                c.querySelectorAll('img').forEach((i) => {
+                [c, ...c.querySelectorAll('img')].filter((i) => i.tagName === 'IMG').forEach((i) => {
                     const ds = i.getAttribute('data-src') || i.getAttribute('data-original') || i.getAttribute('data-lazy');
                     if (ds && (!i.getAttribute('src') || /blank|spacer|data:image/i.test(i.getAttribute('src')))) i.setAttribute('src', ds);
                     i.removeAttribute('loading');
                     i.style.removeProperty('opacity');
                 });
                 return c;
+            };
+            // lista towarów zamówienia z >3 towarami – to samo zapytanie, które IdoSell robi po kliknięciu „Lista towarów” (tylko odczyt)
+            const listCache = new Map(); // order_number -> Promise<Node[]>
+            const fetchList = (no) => {
+                if (!listCache.has(no)) {
+                    const p = fetch('/panel/ajax/products-standard-list.php?productsListType=4&order_number=' + encodeURIComponent(no), { credentials: 'same-origin' })
+                        .then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
+                        .then((t) => {
+                            let html = t;
+                            try { // JSON – bierzemy najdłuższy tekst z HTML-em
+                                const strs = [];
+                                const walk = (v) => { if (typeof v === 'string') { if (v.includes('<')) strs.push(v); } else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+                                walk(JSON.parse(t));
+                                if (strs.length) html = strs.sort((a, b) => b.length - a.length)[0];
+                            } catch (e) { /* zwykły HTML */ }
+                            const doc = new DOMParser().parseFromString(html, 'text/html'); // skrypty się nie uruchamiają
+                            doc.querySelectorAll('script,style,link,iframe').forEach((x) => x.remove());
+                            doc.querySelectorAll('*').forEach((x) => [...x.attributes].forEach((a) => { if (/^on/i.test(a.name)) x.removeAttribute(a.name); }));
+                            const lis = doc.querySelectorAll('ul.products_with_icons > li');
+                            if (lis.length) { const ul = document.createElement('ul'); lis.forEach((li) => ul.appendChild(popClone(li))); return [ul]; }
+                            // wiersze ze zdjęciem albo „N szt.” – najmniejsze takie elementy
+                            const isRow = (x) => x.querySelector('img') || /\d+\s*szt\./.test(x.textContent);
+                            const cand = [...doc.querySelectorAll('tr, li')].filter(isRow).filter((x) => ![...x.querySelectorAll('tr, li')].some(isRow));
+                            if (cand.length) return cand.map((x) => {
+                                const d = document.createElement('div');
+                                d.className = 'tm-pop-row';
+                                const im = x.querySelector('img');
+                                if (im) d.appendChild(popClone(im));
+                                const tx = document.createElement('span');
+                                tx.textContent = x.textContent.replace(/\s+/g, ' ').trim();
+                                d.appendChild(tx);
+                                return d;
+                            });
+                            const d = document.createElement('div');
+                            d.className = 'tm-pop-note';
+                            d.textContent = doc.body.innerText || doc.body.textContent.replace(/[ \t]+/g, ' ').trim();
+                            return [d];
+                        });
+                    p.catch(() => listCache.delete(no)); // błąd – następne najechanie spróbuje jeszcze raz
+                    listCache.set(no, p);
+                }
+                return listCache.get(no);
             };
             const placePop = () => {
                 if (!pop) return;
@@ -1966,8 +2013,22 @@
                     const liner = cellOf(tr, 'order_products');
                     if (!liner) return;
                     const uls = liner.querySelectorAll('ul.products_with_icons');
+                    const more = liner.querySelector('a[data-function_delegate="showProductList"]');
                     if (uls.length) uls.forEach((ul) => box.appendChild(popClone(ul)));
-                    else [...liner.children].filter((x) => !x.classList.contains('tm-mini')).forEach((x) => box.appendChild(popClone(x)));
+                    else if (more) {
+                        const no = more.getAttribute('data-function_value1') || rowId(tr);
+                        const wait = document.createElement('div');
+                        wait.className = 'tm-pop-wait';
+                        wait.textContent = 'Ładowanie listy towarów…';
+                        box.appendChild(wait);
+                        fetchList(no).then((nodes) => {
+                            if (pop !== box) return; // kursor już wyszedł
+                            box.innerHTML = '';
+                            nodes.forEach((n) => box.appendChild(n.cloneNode(true)));
+                            placePop();
+                            box.querySelectorAll('img').forEach((i) => { if (!i.complete) i.addEventListener('load', placePop, { once: true }); });
+                        }, () => { if (pop === box) { wait.textContent = 'Nie udało się pobrać listy – kliknij „Lista towarów”'; placePop(); } });
+                    } else [...liner.children].filter((x) => !x.classList.contains('tm-mini')).forEach((x) => box.appendChild(popClone(x)));
                     if (!box.childNodes.length) return;
                 } else {
                     const liner = cellOf(tr, h.dataset.col);
