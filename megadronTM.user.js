@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.30
+// @version      1.3.31
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1711,7 +1711,8 @@
               .tm-fold-pop img{max-width:64px;max-height:64px}
               .tm-fold-pop li + li{border-top:1px solid #eef0f2;padding-top:3px}
               .tm-fold-pop .tm-pop-wait{color:#777}
-              .tm-fold-pop .tm-pop-row{display:flex;gap:8px;align-items:center;margin:3px 0}
+              .tm-fold-pop .tm-pop-row{display:flex;gap:8px;align-items:center;margin:3px 0;line-height:1.35}
+              .tm-fold-pop .tm-pop-row + .tm-pop-row{border-top:1px solid #eef0f2;padding-top:3px}
               .tm-fold-pop .tm-pop-note{white-space:pre-wrap;overflow-wrap:anywhere}
             `);
 
@@ -1788,6 +1789,9 @@
                 if (li) return li;
                 const m = liner.textContent.match(/przypisanych do zam\S*:\s*(\d+)/i);
                 if (m) return +m[1];
+                // lista bez zdjęć: każda pozycja zaczyna się od „<b>1 szt. - M1</b>”
+                const lines = [...liner.querySelectorAll('b')].filter((b) => !b.closest('.tm-mini') && /^\s*\d+(?:[.,]\d+)?\s*szt\./.test(b.textContent)).length;
+                if (lines) return lines;
                 return [...liner.querySelectorAll('img')].filter((i) => !i.closest('.tm-mini')).length;
             };
             const buildMinis = (tr) => {
@@ -1950,18 +1954,58 @@
             };
             // lista towarów zamówienia z >3 towarami – to samo zapytanie, które IdoSell robi po kliknięciu „Lista towarów” (tylko odczyt)
             const listCache = new Map(); // order_number -> Promise<Node[]>
+            // IdoSell oddaje JSON { products: [...] } bez nazw – nazwy i ikonki z katalogu CodeM0 (tylko w sieci firmy)
+            const namesOf = (ids) => new Promise((ok) => {
+                if (typeof GM_xmlhttpRequest !== 'function' || !ids.length) return ok({});
+                GM_xmlhttpRequest({
+                    method: 'GET',
+                    url: 'http://192.168.0.200:3100/api/m1-deliveries/names?ids=' + ids.join(','),
+                    timeout: 4000,
+                    onload: (r) => { try { ok(JSON.parse(r.responseText) || {}); } catch (e) { ok({}); } },
+                    onerror: () => ok({}),
+                    ontimeout: () => ok({}),
+                });
+            });
+            const money = (v, cur) => (Number(v) || 0).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (!cur || cur === 'PLN' ? 'zł' : cur);
+            const productRows = async (list) => {
+                const need = [...new Set(list.filter((p) => !(p.name || p.product_version_name)).map((p) => String(p.product)).filter((id) => /^\d+$/.test(id)))];
+                const names = await namesOf(need);
+                return list.map((p) => {
+                    const n = names[p.product] || {};
+                    const d = document.createElement('div');
+                    d.className = 'tm-pop-row';
+                    if (n.icon) { const im = document.createElement('img'); im.src = n.icon; d.appendChild(im); }
+                    const t = document.createElement('div');
+                    const q = document.createElement('b');
+                    q.textContent = (parseFloat(p.quantity) || 0).toLocaleString('pl-PL') + ' szt.';
+                    const nm = document.createElement('span');
+                    nm.textContent = ' ' + (p.name || p.product_version_name || n.name || ('towar ' + p.product));
+                    const l2 = document.createElement('div');
+                    const id = document.createElement('span');
+                    id.style.color = '#2563eb';
+                    id.textContent = p.product;
+                    const size = p.size === 'uniw' ? 'one size' : (p.size_description || p.size_name || p.size || '');
+                    l2.append(id, (size ? ' (' + size + ')' : '') + ' - ' + money(p.price, p.order_currency));
+                    t.append(q, nm, l2);
+                    d.appendChild(t);
+                    return d;
+                });
+            };
             const fetchList = (no) => {
                 if (!listCache.has(no)) {
                     const p = fetch('/panel/ajax/products-standard-list.php?productsListType=4&order_number=' + encodeURIComponent(no), { credentials: 'same-origin' })
                         .then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
                         .then((t) => {
                             let html = t;
-                            try { // JSON – bierzemy najdłuższy tekst z HTML-em
+                            let json = null;
+                            try { json = JSON.parse(t); } catch (e) { /* zwykły HTML */ }
+                            if (json && Array.isArray(json.products) && json.products.length) return productRows(json.products);
+                            if (json) { // JSON z HTML-em – bierzemy najdłuższy tekst z HTML-em
                                 const strs = [];
                                 const walk = (v) => { if (typeof v === 'string') { if (v.includes('<')) strs.push(v); } else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
-                                walk(JSON.parse(t));
+                                walk(json);
                                 if (strs.length) html = strs.sort((a, b) => b.length - a.length)[0];
-                            } catch (e) { /* zwykły HTML */ }
+                            }
                             const doc = new DOMParser().parseFromString(html, 'text/html'); // skrypty się nie uruchamiają
                             doc.querySelectorAll('script,style,link,iframe').forEach((x) => x.remove());
                             doc.querySelectorAll('*').forEach((x) => [...x.attributes].forEach((a) => { if (/^on/i.test(a.name)) x.removeAttribute(a.name); }));
