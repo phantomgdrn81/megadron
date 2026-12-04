@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.28
+// @version      1.3.29
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1666,11 +1666,10 @@
             const saveAll = (v) => GM_setValue(KEY, JSON.stringify(v));
 
             GM_addStyle(`
-              .tm-grip{display:inline-block;width:8px;height:18px;margin:0 4px 0 0;vertical-align:middle;cursor:grab;touch-action:none;opacity:.45;
-                background-image:radial-gradient(circle,#333 1.2px,transparent 1.5px);background-size:4px 4px}
-              .tm-grip:hover{opacity:.95}
+              /* całe pole checkboxa = uchwyt do przeciągania (ruch > 5 px), zwykły klik dalej zaznacza */
+              tbody.yui-dt-data td.yui-dt0-col-input{cursor:grab;touch-action:none;user-select:none}
               td.yui-dt0-col-input .yui-dt-liner{white-space:nowrap}
-              td.yui-dt0-col-input .yui-dt-liner > label{display:inline-block;vertical-align:middle}
+              td.yui-dt0-col-input .yui-dt-liner > label{display:inline-block;vertical-align:middle;margin:0}
               body.tm-sorting tbody.yui-dt-data > tr{transition:transform .18s ease}
               body.tm-sorting, body.tm-sorting *{cursor:grabbing !important;user-select:none !important}
               tbody.yui-dt-data > tr.tm-lift{transition:none;position:relative;z-index:2;box-shadow:0 6px 16px rgba(0,0,0,.35)}
@@ -1679,35 +1678,38 @@
               .tm-order-reset{cursor:pointer;margin-left:3px;font-size:14px;line-height:1;color:#2563eb;vertical-align:middle}
               .tm-order-reset:hover{color:#1e40af}
               td.yui-dt0-col-input .yui-dt-liner{text-align:center}
-              .tm-fold{display:block;width:14px;height:12px;margin:0 auto 3px;cursor:pointer;color:#7a828a;line-height:0}
-              .tm-fold:hover,.tm-fold-all:hover{color:#1e40af}
-              .tm-fold svg,.tm-fold-all svg{display:block;transition:transform .15s ease}
-              .tm-fold-all{cursor:pointer;display:inline-block;vertical-align:middle;margin-right:3px;color:#2563eb;line-height:0}
-              tr.tm-collapsed .tm-fold{grid-area:f;width:8px;height:6px;margin:0 auto}
-              tr.tm-collapsed .tm-fold svg{width:8px;height:8px;margin-top:-1px}
+              /* trójkąt po lewej od checkboxa, pole kliknięcia 22×22 */
+              tbody.yui-dt-data td.yui-dt0-col-input > .yui-dt-liner{display:flex;align-items:center;justify-content:center;gap:1px}
+              .tm-fold,.tm-fold-all{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;border-radius:4px;cursor:pointer;line-height:0;vertical-align:middle}
+              .tm-fold{color:#7a828a}
+              .tm-fold-all{color:#2563eb;margin-right:2px}
+              .tm-fold:hover,.tm-fold-all:hover{color:#1e40af;background:#e8f0fe}
+              .tm-fold svg,.tm-fold-all svg{display:block;width:14px;height:14px;transition:transform .15s ease}
               tr.tm-collapsed .tm-fold svg,.tm-fold-all.tm-all svg{transform:rotate(-90deg)}
-              tr.tm-collapsed .tm-grip{grid-area:g;height:10px;margin:0 auto}
-              tr.tm-collapsed > td > .yui-dt-liner{padding-top:2px !important;padding-bottom:2px !important;max-height:18px;overflow:hidden;line-height:18px}
+              tr.tm-collapsed > td > .yui-dt-liner{padding-top:2px !important;padding-bottom:2px !important;max-height:26px;overflow:hidden;line-height:26px}
               tr.tm-collapsed > td{padding-top:1px !important;padding-bottom:1px !important;vertical-align:middle}
-              /* trójkąt nad łapką, checkbox obok */
-              tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;display:grid;grid-template-areas:"f c" "g c";align-items:center;justify-content:center;column-gap:3px;line-height:0}
-              tr.tm-collapsed > td.yui-dt0-col-input label{grid-area:c;margin:0}
+              tr.tm-collapsed > td.yui-dt0-col-input > .yui-dt-liner{max-height:none;overflow:visible;line-height:0}
               .tm-mini{display:none}
               /* oryginalna treść zostaje w układzie (opacity 0 – innerText dalej działa), więc szerokości kolumn są takie jak w rozwiniętej liście */
               tr.tm-collapsed td.tm-has-mini > .yui-dt-liner{position:relative}
               tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > *{opacity:0;pointer-events:none}
-              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > .tm-mini{opacity:1;pointer-events:auto;display:block;position:absolute;top:2px;left:0;right:0;padding-left:inherit;padding-right:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:18px}
+              tr.tm-collapsed td.tm-has-mini > .yui-dt-liner > .tm-mini{opacity:1;pointer-events:auto;display:block;position:absolute;top:2px;left:0;right:0;padding-left:inherit;padding-right:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:26px}
               .tm-mini > *{vertical-align:middle}
-              .tm-mini img{max-height:16px;width:auto;vertical-align:middle}
+              .tm-mini img{max-height:18px;width:auto;vertical-align:middle}
               .tm-mini-hov{cursor:default;color:#555;padding:0 3px;border-radius:3px;display:inline-flex;align-items:center;gap:2px}
               .tm-mini-hov:hover{background:#e8f0fe;color:#1e40af}
               .tm-mini-hov svg{display:block}
+              /* towary: najechanie na całą komórkę pokazuje podgląd */
+              tr.tm-collapsed td.yui-dt0-col-order_products > .yui-dt-liner > .tm-mini{cursor:default}
+              tr.tm-collapsed td.yui-dt0-col-order_products:hover .tm-mini-hov{background:#e8f0fe;color:#1e40af}
+              .tm-mini-hov b{font-weight:600}
               .tm-mini-none{color:#b0b0b0}
               .tm-mini-status{font-weight:600}
               .tm-fold-pop{position:fixed;z-index:100000;background:#fff;border:1px solid #c9ced4;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.25);padding:8px 10px;max-width:460px;max-height:70vh;overflow:auto;font-size:12px;text-align:left;pointer-events:none}
               .tm-fold-pop ul{margin:0;padding:0;list-style:none}
               .tm-fold-pop li{display:flex;gap:8px;align-items:center;margin:3px 0}
-              .tm-fold-pop img.pic{max-width:64px;max-height:64px}
+              .tm-fold-pop img{max-width:64px;max-height:64px}
+              .tm-fold-pop li + li{border-top:1px solid #eef0f2;padding-top:3px}
               .tm-fold-pop .tm-pop-note{white-space:pre-wrap;overflow-wrap:anywhere}
             `);
 
@@ -1747,16 +1749,8 @@
                 order.forEach((id) => { const r = map.get(id); if (r) tb.appendChild(r); });
                 stripes(tb);
             };
-            const addGrip = (tr) => {
-                const cell = tr.cells[0];
-                if (!cell || cell.querySelector('.tm-grip')) return;
-                const g = document.createElement('span');
-                g.className = 'tm-grip';
-                g.title = 'Przeciągnij, aby zmienić kolejność (tylko u Ciebie)';
-                (cell.querySelector('.yui-dt-liner') || cell).prepend(g);
-            };
 
-            // ---------- ZWIJANIE ZAMÓWIEŃ (trójkąt nad łapką) – per zamówienie, klucz `${host}:rowCollapsed` ----------
+            // ---------- ZWIJANIE ZAMÓWIEŃ (trójkąt po lewej od checkboxa) – per zamówienie, klucz `${host}:rowCollapsed` ----------
             // Zwinięty wiersz = klasa tr.tm-collapsed; komórki zostają, CSS przycina je do jednej linii,
             // a zdjęcia / notatki / kwota / status dostają skrót .tm-mini (podgląd zdjęć i notatek po najechaniu).
             const FKEY = location.host + ':rowCollapsed';
@@ -1765,7 +1759,7 @@
             };
             const saveFold = (v) => GM_setValue(FKEY, JSON.stringify(v));
             const TRI_SVG = '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1 3 L9 3 L5 8 Z" fill="currentColor"/></svg>';
-            const PHOTO_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>';
+            const PHOTO_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>';
             const NOTE_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>';
             const NOTE_COLS = { attention_performing: 'Uwagi od klienta', attention_messenger: 'Uwagi dla kuriera', order_note: 'Notatka do zamówienia' };
             const cellOf = (tr, col) => tr.querySelector('td.yui-dt0-col-' + col + ' > .yui-dt-liner');
@@ -1785,6 +1779,12 @@
                 m.innerHTML = '';
                 build(m);
             };
+            // towary w komórce: pozycje list .products_with_icons, bez listy – zdjęcia (bez naszego skrótu)
+            const prodCount = (liner) => {
+                const li = liner.querySelectorAll('ul.products_with_icons > li').length;
+                if (li) return li;
+                return [...liner.querySelectorAll('img')].filter((i) => !i.closest('.tm-mini')).length;
+            };
             const buildMinis = (tr) => {
                 const info = cellOf(tr, 'order_info');
                 const amount = info && info.querySelector('a[data-function_delegate="PaymentsList"]');
@@ -1793,12 +1793,12 @@
 
                 const prod = cellOf(tr, 'order_products');
                 if (prod) {
-                    const n = prod.querySelectorAll('ul.products_with_icons > li').length || prod.querySelectorAll('img').length;
+                    const n = prodCount(prod);
                     setMini(prod, 'p' + n, (m) => {
                         const h = document.createElement('span');
                         h.className = 'tm-mini-hov';
                         h.dataset.pop = 'products';
-                        h.innerHTML = PHOTO_SVG + '<span>' + n + '</span>';
+                        h.innerHTML = PHOTO_SVG + '<b>' + n + '</b>';
                         m.appendChild(h);
                     });
                 }
@@ -1930,18 +1930,45 @@
             // podgląd zdjęć / notatki po najechaniu na skrót w zwiniętym wierszu
             let pop = null;
             function hidePop() { if (pop) { pop.remove(); pop = null; } }
+            // kopia do podglądu: bez id, zdjęcia z leniwym ładowaniem dostają adres od razu
+            const popClone = (el) => {
+                const c = el.cloneNode(true);
+                c.querySelectorAll('.tm-mini, script').forEach((x) => x.remove());
+                [c, ...c.querySelectorAll('[id]')].forEach((x) => x.removeAttribute && x.removeAttribute('id'));
+                c.querySelectorAll('img').forEach((i) => {
+                    const ds = i.getAttribute('data-src') || i.getAttribute('data-original') || i.getAttribute('data-lazy');
+                    if (ds && (!i.getAttribute('src') || /blank|spacer|data:image/i.test(i.getAttribute('src')))) i.setAttribute('src', ds);
+                    i.removeAttribute('loading');
+                    i.style.removeProperty('opacity');
+                });
+                return c;
+            };
+            const placePop = () => {
+                if (!pop) return;
+                const r = pop.tmAt.getBoundingClientRect();
+                const w = pop.offsetWidth, hh = pop.offsetHeight;
+                pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+                pop.style.top = (r.bottom + 4 + hh > innerHeight ? Math.max(8, r.top - hh - 4) : r.bottom + 4) + 'px';
+            };
             document.addEventListener('mouseover', (e) => {
-                const h = e.target.closest && e.target.closest('.tm-mini-hov');
-                if (!h || (pop && pop.tmAnchor === h)) return;
+                if (!e.target.closest || drag) return;
+                // towary: cała komórka zwiniętego wiersza; notatki: sam skrót
+                const pc = e.target.closest('tr.tm-collapsed td.yui-dt0-col-order_products');
+                const h = pc ? pc.querySelector('.tm-mini-hov') : e.target.closest('.tm-mini-hov');
+                const anchor = pc || h;
+                if (!h || (pop && pop.tmAnchor === anchor)) return;
                 hidePop();
                 const tr = h.closest('tr');
                 if (!tr) return;
                 const box = document.createElement('div');
                 box.className = 'tm-fold-pop';
                 if (h.dataset.pop === 'products') {
-                    const ul = tr.querySelector('td.yui-dt0-col-order_products ul.products_with_icons');
-                    if (!ul) return;
-                    box.appendChild(ul.cloneNode(true));
+                    const liner = cellOf(tr, 'order_products');
+                    if (!liner) return;
+                    const uls = liner.querySelectorAll('ul.products_with_icons');
+                    if (uls.length) uls.forEach((ul) => box.appendChild(popClone(ul)));
+                    else [...liner.children].filter((x) => !x.classList.contains('tm-mini')).forEach((x) => box.appendChild(popClone(x)));
+                    if (!box.childNodes.length) return;
                 } else {
                     const liner = cellOf(tr, h.dataset.col);
                     const t = noteText(liner);
@@ -1954,18 +1981,18 @@
                     body.textContent = t;
                     box.append(head, body);
                 }
-                box.tmAnchor = h;
+                box.tmAnchor = anchor;
+                box.tmAt = h;
                 document.body.appendChild(box);
                 pop = box;
-                const r = h.getBoundingClientRect();
-                const w = box.offsetWidth, hh = box.offsetHeight;
-                box.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
-                box.style.top = (r.bottom + 4 + hh > innerHeight ? Math.max(8, r.top - hh - 4) : r.bottom + 4) + 'px';
+                placePop();
+                // zdjęcia wczytują się później – podgląd przesuwa się, żeby nie wyjść poza ekran
+                box.querySelectorAll('img').forEach((i) => { if (!i.complete) i.addEventListener('load', placePop, { once: true }); });
             });
             document.addEventListener('mouseout', (e) => {
                 if (!pop) return;
                 const to = e.relatedTarget;
-                if (!to || !pop.tmAnchor.contains(to)) { if (e.target.closest && e.target.closest('.tm-mini-hov') === pop.tmAnchor) hidePop(); }
+                if (pop.tmAnchor.contains(e.target) && !(to && pop.tmAnchor.contains(to))) hidePop();
             });
             window.addEventListener('scroll', hidePop, true);
 
@@ -2000,7 +2027,6 @@
                 const tb = tbody();
                 if (!tb) return;
                 const rows = rowsOf(tb);
-                rows.forEach(addGrip);
                 const cur = rows.map(rowId);
                 if (cur.join() !== lastApplied) natural = cur; // IdoSell wyświetlił listę od nowa
                 const key = listKey();
@@ -2037,21 +2063,23 @@
                 resetBtn(true);
             };
 
-            // ---------- przeciąganie za łapkę – ta sama animacja co w panelu Statusów (dragSort) ----------
+            // ---------- przeciąganie za pole checkboxa – ta sama animacja co w panelu Statusów (dragSort) ----------
+            // dragSort rusza dopiero po 5 px ruchu, więc zwykły klik dalej zaznacza checkbox; klik po przeciągnięciu jest blokowany
+            let draggedAt = 0;
             document.addEventListener('pointerdown', (e) => {
-                const g = e.target.closest && e.target.closest('.tm-grip');
-                if (!g || e.button !== 0 || drag) return;
-                const tr = g.closest('tr');
+                if (!e.target.closest || e.button !== 0 || drag || foldTarget(e)) return;
+                const cell = e.target.closest('td.yui-dt0-col-input');
+                const tr = cell && cell.parentNode;
                 const tb = tr && tr.parentNode;
                 if (!tb || !tb.matches('tbody.yui-dt-data')) return;
                 const items = rowsOf(tb);
                 const i = items.indexOf(tr);
                 if (items.length < 2 || i < 0) return;
-                e.preventDefault(); e.stopPropagation();
+                let moved = false;
                 dragSort(e, items, i, {
                     lift: 'tm-lift', settle: 'tm-settle', sorting: 'tm-sorting', box: document.body, autoScroll: true,
-                    onStart: () => { drag = true; },
-                    onEnd: () => { drag = false; },
+                    onStart: () => { drag = true; moved = true; hidePop(); const s = getSelection(); if (s) s.removeAllRanges(); },
+                    onEnd: () => { drag = false; if (moved) draggedAt = Date.now(); },
                     onDrop: (to) => {
                         tr.classList.remove('tm-settle');
                         items.forEach((x) => { x.style.transform = ''; });
@@ -2062,7 +2090,7 @@
                     },
                 });
             }, true);
-            document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.tm-grip')) { e.preventDefault(); e.stopPropagation(); } }, true);
+            document.addEventListener('click', (e) => { if (Date.now() - draggedAt < 400) { draggedAt = 0; e.preventDefault(); e.stopPropagation(); } }, true);
 
             // porządki: listy nieużywane od 30 dni
             const all0 = loadAll();
