@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.33
+// @version      1.3.34
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -2235,6 +2235,18 @@
     if (url.includes('megadron.pl/pl/products')) {
         const skuFromUrl = (window.location.pathname.match(/-(\d+)\.html$/) || [])[1];
 
+        // ▼▼▼ INSTRUKCJE „NIE MOŻESZ ZNALEŹĆ?” (przycisk „?” przy lokalizacji) – EDYTUJ TUTAJ ▼▼▼
+        // Każdy krok to ['Tytuł', 'Opis']. Kroki można dodawać i usuwać – numeracja ustawi się sama.
+        // {lok} w tekście zostanie zamienione na lokalizację produktu (np. 1J\8).
+        const HELP_STEPS = [
+            ['Sprawdź sąsiednie półki', 'Przejrzyj miejsca obok {lok} oraz półki bezpośrednio nad i pod tą lokalizacją.'],
+            ['Zajrzyj do strefy przyjęć i zwrotów', 'Produkt może czekać na odłożenie po dostawie lub zwrocie.'],
+            ['Sprawdź strefę kompletacji', 'Produkt mógł zostać już zebrany do innego zamówienia i czekać na pakowanie.'],
+            ['Sprawdź historię w IdoSell', 'Zobacz ostatnie dokumenty magazynowe produktu (przesunięcia, wydania) – kliknij badge Idosell.'],
+            ['Zapytaj zespół magazynu', 'Podaj nazwę produktu i jego lokalizację, aby zespół mógł sprawdzić ostatnie przesunięcia.'],
+        ];
+        // ▲▲▲ KONIEC INSTRUKCJI ▲▲▲
+
         if (skuFromUrl) {
             function waitForElement(selector, callback, timeout = 10000) {
                 const el = document.querySelector(selector);
@@ -2306,6 +2318,98 @@
                 actionsBar.insertAdjacentElement('afterbegin', badgeLoc);
                 actionsBar.insertAdjacentElement('afterbegin', badgeDysp);
 
+                // 2a. przycisk POMOCY „?” przy lokalizacji + okienko z instrukcjami
+                let currentLoc = '';
+
+                GM_addStyle(`
+                    .tm-help-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;min-width:24px;height:24px;padding:0;margin:0 8px 8px 0;background:#fff;border:1px solid #bfdbfe;border-radius:4px;color:#1e3a8a;font:700 14px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;cursor:pointer;box-sizing:border-box;vertical-align:middle;transition:background-color .2s ease,border-color .2s ease}
+                    .tm-help-btn:hover{background:#dbeafe;border-color:#93c5fd}
+                    .tm-help-btn:focus-visible,.tm-help-close:focus-visible{outline:2px solid #1d4ed8;outline-offset:3px}
+                    .tm-help-dlg{position:fixed;inset:0;margin:auto;width:calc(100% - 32px);max-width:512px;height:fit-content;max-height:calc(100dvh - 32px);overflow:auto;padding:0;border:0;border-radius:16px;background:#fff;color:#0f172a;box-shadow:0 25px 50px -12px rgba(0,0,0,.25);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px;line-height:1.5;text-align:left}
+                    .tm-help-dlg::backdrop{background:rgba(2,6,23,.5);backdrop-filter:blur(4px)}
+                    .tm-help-dlg *{box-sizing:border-box}
+                    .tm-help-body{padding:28px}
+                    @media (max-width:640px){.tm-help-body{padding:20px}}
+                    .tm-help-kicker{margin:0 0 8px;font-size:14px;font-weight:600;color:#1e40af}
+                    .tm-help-title{margin:0;padding:0;font-size:24px;line-height:1.3;font-weight:700;color:#0f172a;text-transform:none;letter-spacing:normal}
+                    .tm-help-lead{margin:8px 0 0;color:#475569;font-size:16px}
+                    .tm-help-lead strong{color:#0f172a;font-weight:700}
+                    .tm-help-steps{list-style:none;margin:20px 0;padding:0;display:grid;gap:16px}
+                    .tm-help-steps li{display:flex;gap:12px;margin:0;padding:0;font-size:14px;line-height:1.45}
+                    .tm-help-steps li::before,.tm-help-steps li::marker{content:none}
+                    .tm-help-num{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border-radius:50%;background:#dbeafe;color:#1e3a8a;font-weight:700}
+                    .tm-help-step-title{margin:0;font-weight:700;color:#0f172a}
+                    .tm-help-step-desc{margin:4px 0 0;color:#475569}
+                    .tm-help-actions{display:flex;justify-content:flex-end;margin:0}
+                    .tm-help-close{min-height:44px;padding:0 20px;border:0;border-radius:8px;background:#1e40af;color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+                    .tm-help-close:hover{background:#1e3a8a}
+                `);
+
+                const el = (tag, cls, text) => {
+                    const n = document.createElement(tag);
+                    if (cls) n.className = cls;
+                    if (text != null) n.textContent = text;
+                    return n;
+                };
+
+                const helpBtn = el('button', 'tm-help-btn');
+                helpBtn.type = 'button';
+                helpBtn.title = 'Nie możesz znaleźć?';
+                helpBtn.setAttribute('aria-label', 'Nie możesz znaleźć?');
+                helpBtn.setAttribute('aria-haspopup', 'dialog');
+                helpBtn.innerHTML = '<span aria-hidden="true">?</span>';
+                badgeLoc.after(helpBtn);
+
+                let helpDlg = null;
+                helpBtn.addEventListener('click', () => {
+                    if (!helpDlg) {
+                        helpDlg = el('dialog', 'tm-help-dlg');
+                        helpDlg.id = 'tm-help-dialog';
+                        helpDlg.setAttribute('aria-labelledby', 'tm-help-title');
+                        helpDlg.addEventListener('close', () => helpBtn.focus());
+                        helpDlg.addEventListener('click', e => { if (e.target === helpDlg) helpDlg.close(); });
+                        document.body.appendChild(helpDlg);
+                    }
+
+                    const lok = currentLoc || 'wskazanej lokalizacji';
+                    const body = el('div', 'tm-help-body');
+                    body.appendChild(el('p', 'tm-help-kicker', 'Pomoc magazynowa'));
+                    const title = el('h2', 'tm-help-title', 'Nie możesz znaleźć produktu?');
+                    title.id = 'tm-help-title';
+                    body.appendChild(title);
+
+                    const lead = el('p', 'tm-help-lead');
+                    if (currentLoc) {
+                        lead.append('Jeśli produktu nie ma w lokalizacji ', el('strong', null, currentLoc), ', sprawdź po kolei:');
+                    } else {
+                        lead.textContent = 'Produkt nie ma przypisanej lokalizacji. Sprawdź po kolei:';
+                    }
+                    body.appendChild(lead);
+
+                    const list = el('ol', 'tm-help-steps');
+                    HELP_STEPS.forEach(([t, d], i) => {
+                        const li = el('li');
+                        const num = el('span', 'tm-help-num', String(i + 1));
+                        num.setAttribute('aria-hidden', 'true');
+                        const txt = el('div');
+                        txt.append(el('p', 'tm-help-step-title', String(t).split('{lok}').join(lok)),
+                                   el('p', 'tm-help-step-desc', String(d).split('{lok}').join(lok)));
+                        li.append(num, txt);
+                        list.appendChild(li);
+                    });
+                    body.appendChild(list);
+
+                    const form = el('form', 'tm-help-actions');
+                    form.method = 'dialog';
+                    const close = el('button', 'tm-help-close', 'Zamknij');
+                    close.autofocus = true;
+                    form.appendChild(close);
+                    body.appendChild(form);
+
+                    helpDlg.replaceChildren(body);
+                    helpDlg.showModal();
+                });
+
                 // ────────────────────────────────────────────────────────────────
                 // LOKALIZACJA
                 // ────────────────────────────────────────────────────────────────
@@ -2324,6 +2428,7 @@
                             const doc = new DOMParser().parseFromString(json.htmlData, 'text/html');
                             const lokalizacja = [...doc.querySelectorAll('input[type="text"][name*="location_id_sel[1]"]')]
                                 .map(i => i.value.trim()).find(Boolean);
+                            currentLoc = lokalizacja || '';
 
                             if (lokalizacja) {
                                 badgeLoc.innerHTML = `${iconPin} <span> Lokalizacja: <strong>${lokalizacja}</strong></span>`;
