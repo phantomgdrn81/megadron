@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.32
+// @version      1.3.33
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1060,8 +1060,8 @@
             return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
         }
         // Ilosc | data (od 1.3.21): "+5 | 25.11", przy innych niz PZ skrot rodzaju: "+1 | 24.11 ZW".
-        // Rodzaj tylko przy nietypowym przychodzie: PZ (dostawa) bez dopisku, PW i KWZ (zwrot od klienta) z dopiskiem.
-        const dlvWhen = (x) => `${dayLabel(x.date)}${x.type && x.type !== 'PZ' ? ' ' + x.type : ''}`;
+        // Od 1.3.33 (prosba Damiana) skrot rodzaju zawsze po prawej przy dacie: "+2 | 03.12 PZ", "+1 | 24.11 KWZ".
+        const dlvWhen = (x) => `${dayLabel(x.date)}${x.type ? ' ' + x.type : ''}`;
         const dlvText = (x) => `+${x.qty} | ${dlvWhen(x)}`;
         const dlvTitle = (x) => `+${x.qty} szt. · ${x.doc || x.type} · ${x.date.slice(0, 16)}`;
 
