@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.31
+// @version      1.3.32
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -992,6 +992,8 @@
         const rows = {};   // idt -> { pills: [], boxes: [], m1, list } (ten sam towar moze byc w kilku wierszach)
         const queue = new Set();
         let qTimer = null;
+        const retry = new Set();   // towary, dla ktorych NEXO jeszcze liczy przychody (od 1.3.32)
+        const DLV_RETRIES = 6;
 
         function requestCodeM0() {
             const ids = [...queue];
@@ -1009,8 +1011,14 @@
                     if (stock !== undefined && stock !== null) setM1(id, String(stock));
                     else if (!rows[id].m1Done) panelM1(id);
                     // Przychody z Subiektu (PZ, PW, KWZ z 30 dni) - od 1.3.28; null = brak polaczenia z CodeM0.
+                    // Od 1.3.32: NEXO jeszcze liczy (pending) = "🚚 …" i ponowne pytanie co 4 s (max 6 razy), blad NEXO = "🚚 !".
+                    const pending = data && (data.pending || []).map(String).includes(String(id));
+                    if (pending && (rows[id].dlvTries = (rows[id].dlvTries || 0) + 1) <= DLV_RETRIES) { retry.add(id); return; }
+                    if (pending) return setDeliveries(id, null, 'Subiekt (NEXO) liczy za długo – odśwież stronę za chwilę');
+                    if (data && data.error && !(data.deliveries || {})[id]) return setDeliveries(id, null, 'Błąd odczytu z Subiektu (NEXO): ' + data.error);
                     setDeliveries(id, data ? ((data.deliveries || {})[id] || []) : null);
                 });
+                if (retry.size) setTimeout(() => { retry.forEach(id => queue.add(id)); retry.clear(); requestCodeM0(); }, 4000);
             };
             GM_xmlhttpRequest({
                 method: 'GET',
@@ -1057,14 +1065,15 @@
         const dlvText = (x) => `+${x.qty} | ${dlvWhen(x)}`;
         const dlvTitle = (x) => `+${x.qty} szt. · ${x.doc || x.type} · ${x.date.slice(0, 16)}`;
 
-        function setDeliveries(idt, list) {
+        function setDeliveries(idt, list, problem) {
             rows[idt].list = list === null ? null : list;
+            rows[idt].problem = problem || null;
             rows[idt].dlvDone = true;
-            rows[idt].boxes.forEach(b => fillBox(b, list));
+            rows[idt].boxes.forEach(b => fillBox(b, list, problem));
         }
         // Style panelu IdoSell nadpisuja display divow w komorce towaru - wazne ustawienia wprost na elemencie (od 1.3.19).
         const force = (el, prop, val) => el.style.setProperty(prop, val, 'important');
-        function fillBox(box, list) {
+        function fillBox(box, list, problem) {
             box.className = 'm1-dlv-box';
             box.textContent = '';
             box.onclick = null;
@@ -1076,8 +1085,8 @@
             if (!list || !list.length) {
                 box.classList.add('none');
                 force(box, 'color', '#6b7280');
-                box.textContent = list ? '🚚 -' : '🚚 ?';
-                box.title = list ? 'Brak przychodów na M1 w 30 dni' : 'Przychody z Subiektu – tylko w sieci firmy (brak połączenia z CodeM0)';
+                box.textContent = list ? '🚚 -' : problem ? '🚚 !' : '🚚 ?';
+                box.title = list ? 'Brak przychodów na M1 w 30 dni' : problem || 'Przychody z Subiektu – tylko w sieci firmy (brak połączenia z CodeM0)';
                 return;
             }
             box.title = 'Przychody na M1 z 30 dni (Subiekt: PZ, PW, zwroty KWZ)';
@@ -1165,7 +1174,7 @@
                     known.pills.push(pill);
                     known.boxes.push(box);
                     if (known.m1Done) pill.innerHTML = `📦 M1: <strong>${m1Html(known.m1)}</strong>`;
-                    if (known.dlvDone) fillBox(box, known.list);
+                    if (known.dlvDone) fillBox(box, known.list, known.problem);
                     return;
                 }
                 rows[idt] = { pills: [pill], boxes: [box] };
