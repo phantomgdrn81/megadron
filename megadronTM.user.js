@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.34
+// @version      1.3.35
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1657,6 +1657,148 @@
         if (!['left', 'center', 'right', 'justify'].includes(noteAlign)) noteAlign = 'left';
         const alignStyle = GM_addStyle(`a[data-function_delegate="TextareaEdit"] { text-align: ${noteAlign}; }`);
         if (alignStyle) alignStyle.id = 'tm-note-align'; // zębatka w głównym oknie podmienia ten styl po „Zapisz”
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // LISTA ZAMÓWIEŃ – KOPIOWANIE NUMERU ZAMÓWIENIA Z LINKIEM (guzik pod numerem)
+    // ════════════════════════════════════════════════════════════════════════
+
+    if (url.includes('/panel/orders-list.php')) {
+        GM_addStyle(`
+            .tm-copy-nr{display:flex;align-items:center;justify-content:center;width:24px;height:22px;margin:3px auto 0;padding:0;border:1px solid #d1d5db;border-radius:4px;background:#fff;color:#6b7280;cursor:pointer}
+            .tm-copy-nr:hover{color:#1e40af;background:#e8f0fe}
+            .tm-copy-nr.ok{color:#16a34a;border-color:#16a34a}
+            .tm-copy-nr.err{color:#c62828;border-color:#c62828}
+            tr.tm-collapsed .tm-copy-nr{display:none}
+        `);
+        const COPY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+        const ORDER_LINK = 'a[href*="orderd.php"]';
+
+        // text/html = klikalny numer (Word, poczta, komunikatory), text/plain = sam numer
+        const copyOrderLink = (a) => {
+            const nr = a.textContent.trim();
+            const link = document.createElement('a');
+            link.href = a.href; // pełny adres
+            link.textContent = nr;
+            let done = false;
+            const onCopy = (e) => {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                e.clipboardData.setData('text/html', link.outerHTML);
+                e.clipboardData.setData('text/plain', nr);
+                done = true;
+            };
+            document.addEventListener('copy', onCopy, true);
+            try { document.execCommand('copy'); } finally { document.removeEventListener('copy', onCopy, true); }
+            return done;
+        };
+
+        const addCopyButtons = () => {
+            document.querySelectorAll('tbody.yui-dt-data td.yui-dt0-col-id > .yui-dt-liner').forEach((liner) => {
+                if (liner.querySelector('.tm-copy-nr') || !liner.querySelector(ORDER_LINK)) return;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'tm-copy-nr';
+                btn.title = 'Kopiuj numer zamówienia z linkiem';
+                btn.setAttribute('aria-label', btn.title);
+                btn.innerHTML = COPY_SVG;
+                liner.appendChild(btn);
+            });
+        };
+
+        // jeden nasłuch na dokumencie – działa też, gdy panel przerysuje wiersze
+        document.addEventListener('click', (e) => {
+            const btn = e.target.closest && e.target.closest('.tm-copy-nr');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const a = btn.parentNode.querySelector(ORDER_LINK);
+            const ok = !!a && copyOrderLink(a);
+            btn.classList.remove('ok', 'err');
+            btn.classList.add(ok ? 'ok' : 'err');
+            setTimeout(() => btn.classList.remove('ok', 'err'), 1200);
+        }, true);
+
+        addCopyButtons();
+        new MutationObserver(addCopyButtons).observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // PAKOWANIE – EDYCJA NOTATKI DO ZAMÓWIENIA (to samo okienko co „Notatka [Zmień]” w zamówieniu)
+    // ════════════════════════════════════════════════════════════════════════
+
+    if (url.includes('/panel/order-verification.php')) {
+        GM_addStyle(`
+            .tm-note-edit{display:inline-flex;align-items:center;justify-content:center;width:24px;height:22px;margin-left:6px;padding:0;border:1px solid #d1d5db;border-radius:4px;background:#fff;color:#374151;cursor:pointer;vertical-align:middle}
+            .tm-note-edit:hover{color:#1e40af;background:#e8f0fe}
+            .tm-note-edit:disabled{opacity:.5;cursor:wait}
+        `);
+        const NOTE_EDIT_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11V7l-4-4H5v18h6"/><path d="M8 9h6M8 13h4"/><path d="M14 21l1-4 5-5 3 3-5 5z"/></svg>';
+        const plainText = (html) => {
+            const t = new DOMParser().parseFromString(html || '', 'text/html').body.textContent.trim();
+            return t === 'brak' ? '' : t;
+        };
+
+        // Świeża notatka ze strony zamówienia. Bez niej okienko byłoby puste, a „Zapisz” skasowałoby istniejącą treść.
+        const loadOrderNote = async (idt) => {
+            const r = await fetch('/panel/orderd.php?idt=' + encodeURIComponent(idt), { credentials: 'same-origin', cache: 'no-store' });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+            const inp = doc.getElementById('inp_order_note');
+            if (!inp) throw new Error('brak pola notatki');
+            return inp.value;
+        };
+
+        // Komórka może mieć też uwagi od obsługi – podmieniamy tylko element z dotychczasową notatką
+        const showSavedNote = (titleCell, oldNote, newHtml) => {
+            const row = titleCell.parentNode.nextElementSibling;
+            const cell = row && row.cells[titleCell.cellIndex];
+            if (!cell) return;
+            const boxes = [...cell.querySelectorAll('.client-note')];
+            const bare = (s) => s.replace(/\s+/g, ''); // panel zamienia entery na <br>
+            const old = bare(plainText(oldNote));
+            let box = boxes.find((b) => bare(b.textContent) === old);
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'client-note';
+                box.style.cssText = 'float:none;min-width:290px';
+                cell.appendChild(box);
+            }
+            box.innerHTML = plainText(newHtml) ? newHtml : '';
+        };
+
+        const editNote = async (btn) => {
+            const titleCell = btn.closest('td, th');
+            btn.disabled = true;
+            try {
+                const note = await loadOrderNote(IAI._orderId);
+                const info = IAI._orderdata.dropshipping ? TXT.WZamowieniachDropshippingowychMozeszPrzekazacWiadomosc : '';
+                IAI._orderd.textareaEdit('change_order_note', IAI._orderId, IAI._orderdata.order_number, note,
+                    (ret) => showSavedNote(titleCell, note, ret.div_note), info);
+            } catch (e) {
+                IAI.dialog.alert('Nie udało się wczytać notatki (' + e.message + '). Spróbuj ponownie.');
+            } finally {
+                btn.disabled = false;
+            }
+        };
+
+        const addNoteButton = () => {
+            if (document.querySelector('.tm-note-edit')) return;
+            const cell = [...document.querySelectorAll('td.title, th.title')]
+                .find((c) => /Uwagi od obsługi i notatka do zamówienia/i.test(c.textContent));
+            if (!cell) return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tm-note-edit';
+            btn.title = 'Edytuj notatkę do zamówienia';
+            btn.setAttribute('aria-label', btn.title);
+            btn.innerHTML = NOTE_EDIT_SVG;
+            btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); editNote(btn); });
+            cell.appendChild(btn);
+        };
+
+        addNoteButton();
+        new MutationObserver(addNoteButton).observe(document.documentElement, { childList: true, subtree: true });
     }
 
     // ════════════════════════════════════════════════════════════════════════
