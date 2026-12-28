@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.34
+// @version      1.3.35
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -327,6 +327,172 @@
             var cell = row.cells[1];
             (cell.querySelector('.text') || cell).appendChild(pill);
         }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // PAKOWANIE – EDYCJA NOTATKI (guzik przy „Uwagi od obsługi i notatka…”)
+    // Karta zamówienia w ukrytej ramce + jej własne „Notatka → [zmień]”; widać tylko okienko.
+    // ════════════════════════════════════════════════════════════════════════
+
+    if (url.includes('/panel/order-verification.php')) {
+        const NE_LABEL = /Uwagi\s+od\s+obsługi\s+i\s+notatka\s+do\s+zamówienia\s*:?/i;
+        const NE_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11V7l-4-4H5v18h6"/><path d="M8 9h6M8 13h4"/><path d="M14 21l1-4 5-5 3 3-5 5z"/></svg>';
+
+        GM_addStyle(`
+            .tm-note-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:24px;margin-left:6px;padding:0;border:1px solid #d1d5db;border-radius:4px;background:#fff;color:#374151;cursor:pointer;vertical-align:middle}
+            .tm-note-btn:hover{color:#1e40af;background:#e8f0fe}
+            .tm-note-new{margin-top:4px;padding:4px 8px;border-radius:4px;background:#fff8d6;color:#222;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere}
+            .tm-note-ov{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.4)}
+            .tm-note-ov.done{visibility:hidden;pointer-events:none}
+            .tm-note-ov iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0}
+            .tm-note-ov.ready iframe{opacity:1}
+            .tm-note-ov.full iframe{inset:44px 16px 16px;width:calc(100% - 32px);height:calc(100% - 60px);background:#fff}
+            .tm-note-info{position:absolute;top:8px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:6px;background:#fff;color:#222;font-size:13px}
+            .tm-note-ov.ready:not(.full) .tm-note-info{display:none}
+            .tm-note-x{position:absolute;top:8px;right:16px;z-index:1;width:30px;height:30px;border:0;border-radius:6px;background:#fff;color:#222;font-size:20px;line-height:1;cursor:pointer}
+        `);
+
+        const neVisible = (el) => el.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+
+        function neOrderId() {
+            let id = '';
+            try { id = IAI._orderNumber; } catch (e) { /* brak danych zamówienia */ }
+            id = String(id || orderPackage()?.json.order_id || new URLSearchParams(location.search).get('idt') || '');
+            return /^\d+$/.test(id) ? id : null;
+        }
+
+        // „Notatka … [zmień]” na karcie zamówienia (nie notatka o kliencie)
+        function neFind(doc) {
+            for (const link of doc.querySelectorAll('a, button')) {
+                if (!/^\[?\s*(zmień|dodaj|edytuj)\s*\]?$/i.test(link.textContent.trim())) continue;
+                // w tabeli liczy się etykieta wiersza, nie treść komórki
+                for (let row = link.closest('tr') || link.parentElement; row && row !== doc.body; row = row.parentElement) {
+                    const t = row.textContent.trim();
+                    if (/^Notatka/i.test(t)) {
+                        if (/^Notatka\s+\S+\s+klien/i.test(t)) break;
+                        return { link, row };
+                    }
+                }
+            }
+            return null;
+        }
+
+        // null = karta jeszcze się nie wczytała
+        function neText(doc) {
+            const found = doc && doc.body && neFind(doc);
+            if (!found) return null;
+            const c = found.row.cloneNode(true);
+            c.querySelectorAll('a, button, script, style').forEach((x) => x.remove());
+            c.querySelectorAll('br').forEach((x) => x.replaceWith('\n'));
+            return c.textContent.trim().replace(/^Notatka(\s+do\s+zamówienia)?\s*:?\s*/i, '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+        }
+
+        function neShowNew(btn, text) {
+            const host = btn.parentElement;
+            let box = host.querySelector('.tm-note-new');
+            if (!box) { box = document.createElement('div'); box.className = 'tm-note-new'; host.appendChild(box); }
+            box.textContent = 'Notatka po zmianie: ' + (text || 'brak');
+        }
+
+        function neOpen(btn) {
+            const id = neOrderId();
+            if (!id || document.querySelector('.tm-note-ov:not(.done)')) return;
+
+            const ov = document.createElement('div');
+            ov.className = 'tm-note-ov';
+            ov.innerHTML = '<iframe title="Notatka do zamówienia"></iframe><div class="tm-note-info">Otwieram notatkę…</div><button type="button" class="tm-note-x" aria-label="Zamknij">×</button>';
+            const frame = ov.querySelector('iframe');
+            const info = ov.querySelector('.tm-note-info');
+            let before = null;
+            let dialog = null;
+            let timer = null;
+
+            // ramka żyje jeszcze chwilę, żeby nie przerwać zapisu
+            const close = () => {
+                if (ov.classList.contains('done')) return;
+                clearInterval(timer);
+                ov.classList.add('done');
+                document.getElementById('fg_code')?.focus();
+                const end = Date.now() + 8000;
+                timer = setInterval(() => {
+                    const now = neText(frame.contentDocument);
+                    const changed = before !== null && now !== null && now !== before;
+                    if (changed) neShowNew(btn, now);
+                    if (changed || Date.now() > end) { clearInterval(timer); setTimeout(() => ov.remove(), 2000); }
+                }, 300);
+            };
+
+            // awaryjnie: cała karta zamówienia w oknie
+            const showFull = () => {
+                clearInterval(timer);
+                frame.contentDocument?.documentElement.classList.remove('tm-note-only');
+                info.textContent = 'Kliknij „zmień” przy notatce, po zapisie zamknij ×';
+                ov.classList.add('ready', 'full');
+            };
+
+            const waitDialog = (doc, found) => {
+                const panels = () => [...doc.querySelectorAll('.yui-panel-container, .bootbox, .modal, .ui-dialog')]
+                    .filter((p) => !['wait_c', 'ajax_c'].includes(p.id) && neVisible(p));
+                const old = new Set(panels());
+                found.link.scrollIntoView({ block: 'center' });
+                const r = found.link.getBoundingClientRect();
+                found.link.dispatchEvent(new doc.defaultView.MouseEvent('click', {
+                    bubbles: true, cancelable: true, view: doc.defaultView, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+                }));
+                const end = Date.now() + 8000;
+                timer = setInterval(() => {
+                    if (dialog) { if (!neVisible(dialog)) close(); return; }
+                    dialog = panels().find((p) => !old.has(p) && p.querySelector('textarea, iframe, [contenteditable="true"]')) || null;
+                    if (dialog) {
+                        const st = doc.createElement('style');
+                        // bez !important – zamknięcie okienka przez panel dalej działa
+                        st.textContent = 'html.tm-note-only,html.tm-note-only body{background:transparent !important}html.tm-note-only body{visibility:hidden}.tm-note-dialog{visibility:visible}#tm-order-box,#allegro-order-button{display:none !important}';
+                        doc.head.appendChild(st);
+                        doc.documentElement.classList.add('tm-note-only');
+                        dialog.classList.add('tm-note-dialog');
+                        ov.classList.add('ready');
+                        dialog.querySelector('textarea')?.focus();
+                    } else if (Date.now() > end) showFull();
+                }, 100);
+            };
+
+            ov.querySelector('.tm-note-x').addEventListener('click', close);
+            frame.addEventListener('load', () => {
+                if (ov.classList.contains('done') || ov.classList.contains('full')) return;
+                if (dialog) { close(); return; } // panel przeładował kartę po zapisie
+                const doc = frame.contentDocument;
+                const found = doc && neFind(doc);
+                if (!found) { showFull(); return; }
+                before = neText(doc);
+                waitDialog(doc, found);
+            });
+            frame.src = '/panel/orderd.php?idt=' + id;
+            document.body.appendChild(ov);
+        }
+
+        function addNoteButton() {
+            if (document.querySelector('.tm-note-btn') || !neOrderId()) return;
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                const m = node.data.match(NE_LABEL);
+                if (!m || node.parentElement.closest('script, style, textarea, option')) continue;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'tm-note-btn';
+                btn.title = 'Edytuj notatkę do zamówienia';
+                btn.setAttribute('aria-label', btn.title);
+                btn.innerHTML = NE_SVG;
+                btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); neOpen(btn); });
+                node.splitText(m.index + m[0].length);
+                node.after(btn);
+                return;
+            }
+        }
+
+        window.addEventListener('load', () => {
+            [0, 500, 1500, 3000].forEach((d) => setTimeout(addNoteButton, d));
+        });
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -1657,6 +1823,66 @@
         if (!['left', 'center', 'right', 'justify'].includes(noteAlign)) noteAlign = 'left';
         const alignStyle = GM_addStyle(`a[data-function_delegate="TextareaEdit"] { text-align: ${noteAlign}; }`);
         if (alignStyle) alignStyle.id = 'tm-note-align'; // zębatka w głównym oknie podmienia ten styl po „Zapisz”
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // LISTA ZAMÓWIEŃ – KOPIOWANIE NUMERU Z LINKIEM (guzik pod numerem)
+    // ════════════════════════════════════════════════════════════════════════
+
+    if (url.includes('/panel/orders-list.php')) {
+        const COPY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+        const DONE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg>';
+
+        GM_addStyle(`
+            .tm-copy{display:flex;align-items:center;justify-content:center;width:24px;height:22px;margin:3px auto 0;padding:0;border:1px solid #d1d5db;border-radius:4px;background:#fff;color:#6b7280;cursor:pointer}
+            .tm-copy:hover{color:#1e40af;background:#e8f0fe}
+            .tm-copy.ok{color:#16a34a;border-color:#16a34a}
+            .tm-copy.err{color:#c62828;border-color:#c62828}
+            tr.tm-collapsed .tm-copy{display:none}
+        `);
+
+        // z formatowaniem = klikalny numer, bez formatowania = sam numer
+        function copyOrderLink(id) {
+            const onCopy = (e) => {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                e.clipboardData.setData('text/html', `<a href="${location.origin}/panel/app/orderd.php?idt=${id}">${id}</a>`);
+                e.clipboardData.setData('text/plain', id);
+            };
+            window.addEventListener('copy', onCopy, true);
+            try { return document.execCommand('copy'); } finally { window.removeEventListener('copy', onCopy, true); }
+        }
+
+        function addCopyButtons() {
+            document.querySelectorAll('tbody.yui-dt-data > tr').forEach((tr) => {
+                const id = tr.querySelector('input[name="idt[]"]')?.value;
+                if (!/^\d+$/.test(id || '') || tr.querySelector('.tm-copy')) return;
+                const link = [...tr.querySelectorAll('a')].find((a) => a.textContent.trim().replace(/^#/, '') === id);
+                if (!link) return;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'tm-copy';
+                btn.title = 'Kopiuj numer zamówienia z linkiem';
+                btn.setAttribute('aria-label', btn.title);
+                btn.innerHTML = COPY_SVG;
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const ok = copyOrderLink(id);
+                    btn.classList.add(ok ? 'ok' : 'err');
+                    if (ok) btn.innerHTML = DONE_SVG;
+                    setTimeout(() => { btn.classList.remove('ok', 'err'); btn.innerHTML = COPY_SVG; }, 1200);
+                });
+                link.insertAdjacentElement('afterend', btn);
+            });
+        }
+
+        // lista przeładowuje się przy sortowaniu i filtrach
+        let debounceCopy;
+        new MutationObserver(() => {
+            clearTimeout(debounceCopy);
+            debounceCopy = setTimeout(addCopyButtons, 200);
+        }).observe(document.documentElement, { childList: true, subtree: true });
     }
 
     // ════════════════════════════════════════════════════════════════════════
