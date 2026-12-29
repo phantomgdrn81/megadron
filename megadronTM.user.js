@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.35
+// @version      1.3.36
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -962,6 +962,11 @@
             .m1-dlv-list { display:none; margin:1px 0 2px; padding-left:16px; font-weight:600; font-size:11px !important; }
             .m1-dlv-list div { font-size:11px !important; line-height:16px; }
             .m1-dlv-list.open { display:block; }
+            /* Dodatkowe polki - plakietki jak w Kompletacji */
+            .m1-loc { display:inline-block; margin:2px 4px 2px 0; padding:2px 10px; border:1px solid #d9dee5; border-radius:8px; background:#f7f8fa;
+                color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; white-space:nowrap; }
+            .m1-loc small { font-size:11px; font-weight:600; opacity:.75; margin-right:2px; }
+            .m1-loc b { font-size:18px; font-weight:800; }
         `);
 
         // --- Stan M1 z panelu (zapas) ---
@@ -989,7 +994,7 @@
         }
 
         // --- CodeM0: jedno zapytanie na wszystkie towary (zbierane przez 150 ms) ---
-        const rows = {};   // idt -> { pills: [], boxes: [], m1, list } (ten sam towar moze byc w kilku wierszach)
+        const rows = {};   // idt -> { pills: [], boxes: [], locs: [], m1, list, sizes } (ten sam towar moze byc w kilku wierszach)
         const queue = new Set();
         let qTimer = null;
         const retry = new Set();   // towary, dla ktorych NEXO jeszcze liczy przychody (od 1.3.32)
@@ -1007,6 +1012,7 @@
                 answered = true;
                 clearTimeout(slow);
                 ids.forEach(id => {
+                    if (data && data.locations) setLocs(id, data.locations[id] || []);
                     const stock = data && data.stock ? data.stock[id] : undefined;
                     if (stock !== undefined && stock !== null) setM1(id, String(stock));
                     else if (!rows[id].m1Done) panelM1(id);
@@ -1027,6 +1033,32 @@
                 onload: (r) => { try { done(JSON.parse(r.responseText)); } catch (e) { done(null); } },
                 onerror: () => done(null),
                 ontimeout: () => done(null),
+            });
+        }
+
+        // --- Dodatkowe polki (od 1.3.36, prosba Damiana) ---
+        function setLocs(idt, sizes) {
+            rows[idt].sizes = sizes;
+            rows[idt].locs.forEach(box => fillLocs(box, sizes));
+        }
+        function fillLocs(box, sizes) {
+            // Kilka rozmiarow: ten, ktorego glowna polka jest w wierszu; nie wiadomo ktory = wszystkie.
+            const inRow = box.previousElementSibling.textContent.split(/[\s,;]+/);
+            const own = sizes.filter(s => inRow.includes(s.main));
+            const paths = [...new Set((own.length ? own : sizes).flatMap(s => s.extra))];
+            box.textContent = '';
+            force(box, 'display', paths.length ? 'block' : 'none');
+            paths.forEach(path => {
+                const i = path.indexOf('\\');
+                const badge = document.createElement('span');
+                badge.className = 'm1-loc';
+                badge.title = 'Dodatkowa lokalizacja';
+                const pre = document.createElement('small');
+                pre.textContent = i < 0 ? '' : path.slice(0, i);
+                const rest = document.createElement('b');
+                rest.textContent = i < 0 ? path : path.slice(i);
+                badge.append(pre, rest);
+                box.appendChild(badge);
             });
         }
 
@@ -1167,17 +1199,21 @@
                 force(wrap, 'vertical-align', 'top');
                 force(pill, 'display', 'block');
                 wrap.append(pill, box);
-                lokalizacjeP.insertAdjacentElement('afterend', wrap);
+                const locs = document.createElement('div');
+                force(locs, 'display', 'none');
+                lokalizacjeP.after(locs, wrap);
 
                 const known = rows[idt];
                 if (known) { // ten sam towar drugi raz na stronie - te same dane
                     known.pills.push(pill);
                     known.boxes.push(box);
+                    known.locs.push(locs);
+                    if (known.sizes) fillLocs(locs, known.sizes);
                     if (known.m1Done) pill.innerHTML = `📦 M1: <strong>${m1Html(known.m1)}</strong>`;
                     if (known.dlvDone) fillBox(box, known.list, known.problem);
                     return;
                 }
-                rows[idt] = { pills: [pill], boxes: [box] };
+                rows[idt] = { pills: [pill], boxes: [box], locs: [locs] };
                 queue.add(idt);
                 clearTimeout(qTimer);
                 qTimer = setTimeout(requestCodeM0, 150);
