@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.35
+// @version      1.3.36
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -962,6 +962,13 @@
             .m1-dlv-list { display:none; margin:1px 0 2px; padding-left:16px; font-weight:600; font-size:11px !important; }
             .m1-dlv-list div { font-size:11px !important; line-height:16px; }
             .m1-dlv-list.open { display:block; }
+            /* Polki - plakietki jak w Kompletacji: glowna zielona, dodatkowe szare */
+            .m1-loc { display:inline-block; margin:2px 4px 2px 0; padding:1px 7px; border:1px solid #d9dee5; border-radius:6px; background:#f7f8fa;
+                color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; white-space:nowrap; }
+            .m1-loc.main { padding:2px 10px; border-radius:8px; background:#dcfce7; border-color:#4ade80; color:#166534; }
+            .m1-loc small { font-size:10px; font-weight:600; opacity:.75; margin-right:2px; }
+            .m1-loc b { font-size:13px; font-weight:700; }
+            .m1-loc.main b { font-size:18px; font-weight:800; }
         `);
 
         // --- Stan M1 z panelu (zapas) ---
@@ -1028,6 +1035,65 @@
                 onerror: () => done(null),
                 ontimeout: () => done(null),
             });
+        }
+
+        // --- Polki (od 1.3.36, prosba Damiana) ---
+        function locBadge(path, main) {
+            const i = path.indexOf('\\');
+            const badge = document.createElement('span');
+            badge.className = main ? 'm1-loc main' : 'm1-loc';
+            badge.title = main ? 'Główna lokalizacja' : 'Dodatkowa lokalizacja';
+            const pre = document.createElement('small');
+            pre.textContent = i < 0 ? '' : path.slice(0, i);
+            const rest = document.createElement('b');
+            rest.textContent = i < 0 ? path : path.slice(i);
+            badge.append(pre, rest);
+            return badge;
+        }
+        // Sciezki z linijki "Lokalizacje:" (np. M1\1A\4) w plakietki; reszta tekstu bez zmian, dziala tez bez CodeM0.
+        function markMain(p) {
+            const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            nodes.filter(t => t.data.includes('\\')).forEach(t => {
+                t.replaceWith(...t.data.split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
+            });
+        }
+        // Dodatkowe polki calego zamowienia jednym zapytaniem (to samo, co "Lokalizacje zamowienia" w CodeM0).
+        const locBoxes = [];    // { idt, box }
+        let locTimer = null;
+        let locSerial = null;
+        let locItems = [];
+        function loadLocs() {
+            const serial = new URLSearchParams(location.search).get('idt') || (typeof IAI !== 'undefined' && IAI._orderId);
+            if (!serial) return;
+            if (String(serial) === locSerial) return showLocs();
+            locSerial = String(serial);
+            locItems = [];
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url: `${CODEM0}/api/locations/order?serial=${encodeURIComponent(serial)}`,
+                timeout: 60000,
+                onload: (r) => {
+                    if (String(serial) !== locSerial) return;
+                    try { locItems = JSON.parse(r.responseText).items || []; } catch (e) { return; }
+                    showLocs();
+                },
+            });
+        }
+        function showLocs() {
+            locBoxes.forEach(({ idt, box }) => fillLocs(box, locItems
+                .filter(i => String(i.productId) === idt)
+                .map(i => ({ main: i.main, extra: (i.extra || []).map(e => e.path || e.code).filter(Boolean) }))));
+        }
+        function fillLocs(box, sizes) {
+            // Kilka rozmiarow: ten, ktorego glowna polka jest w wierszu; nie wiadomo ktory = wszystkie.
+            const inRow = box.previousElementSibling.textContent.split(/[\s,;]+/);
+            const own = sizes.filter(s => inRow.includes(s.main));
+            const paths = [...new Set((own.length ? own : sizes).flatMap(s => s.extra))];
+            box.textContent = '';
+            force(box, 'display', paths.length ? 'block' : 'none');
+            paths.forEach(path => box.appendChild(locBadge(path)));
         }
 
         // --- Pigulka M1 ---
@@ -1167,7 +1233,13 @@
                 force(wrap, 'vertical-align', 'top');
                 force(pill, 'display', 'block');
                 wrap.append(pill, box);
-                lokalizacjeP.insertAdjacentElement('afterend', wrap);
+                const locs = document.createElement('div');
+                force(locs, 'display', 'none');
+                markMain(lokalizacjeP);
+                lokalizacjeP.after(locs, wrap);
+                locBoxes.push({ idt, box: locs });
+                clearTimeout(locTimer);
+                locTimer = setTimeout(loadLocs, 150);
 
                 const known = rows[idt];
                 if (known) { // ten sam towar drugi raz na stronie - te same dane
