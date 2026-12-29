@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.36
+// @version      1.3.37
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1059,32 +1059,35 @@
                 t.replaceWith(...t.data.split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
             });
         }
-        // Dodatkowe polki calego zamowienia jednym zapytaniem (to samo, co "Lokalizacje zamowienia" w CodeM0).
-        const locBoxes = [];    // { idt, box }
-        let locTimer = null;
-        let locSerial = null;
-        let locItems = [];
-        function loadLocs() {
-            const serial = new URLSearchParams(location.search).get('idt') || (typeof IAI !== 'undefined' && IAI._orderId);
-            if (!serial) return;
-            if (String(serial) === locSerial) return showLocs();
-            locSerial = String(serial);
-            locItems = [];
+        // Dodatkowe polki po numerze towaru (od 1.3.37), towary po kolei; null = nie udalo sie odczytac.
+        const locCache = {};    // idt -> Promise z rozmiarami
+        let locQueue = Promise.resolve();
+        let locOffline = false;
+        const askLocs = (idt) => new Promise(resolve => {
+            if (locOffline) return resolve(null);
+            const offline = () => { locOffline = true; resolve(null); };
             GM_xmlhttpRequest({
                 method: 'GET',
-                url: `${CODEM0}/api/locations/order?serial=${encodeURIComponent(serial)}`,
-                timeout: 60000,
+                url: `${CODEM0}/api/locations/product?code=${idt}`,
+                timeout: 30000,
                 onload: (r) => {
-                    if (String(serial) !== locSerial) return;
-                    try { locItems = JSON.parse(r.responseText).items || []; } catch (e) { return; }
-                    showLocs();
+                    try {
+                        const p = JSON.parse(r.responseText);
+                        resolve(String(p.productId) !== idt ? null : p.sizes.map(s => (
+                            { main: s.main, extra: (s.extra || []).map(e => e.path || e.code).filter(Boolean) })));
+                    } catch (e) { resolve(null); }
                 },
+                onerror: offline,
+                ontimeout: () => resolve(null),
             });
-        }
-        function showLocs() {
-            locBoxes.forEach(({ idt, box }) => fillLocs(box, locItems
-                .filter(i => String(i.productId) === idt)
-                .map(i => ({ main: i.main, extra: (i.extra || []).map(e => e.path || e.code).filter(Boolean) }))));
+        });
+        const loadSizes = (idt) => (locQueue = locQueue.then(() => askLocs(idt)));
+        async function showLocs(idt, box) {
+            const sizes = await (locCache[idt] = locCache[idt] || loadSizes(idt));
+            if (sizes) return fillLocs(box, sizes);
+            box.textContent = '📍 ?';
+            box.title = 'Nie udało się sprawdzić dodatkowych lokalizacji (CodeM0 – tylko w sieci firmy)';
+            force(box, 'display', 'block');
         }
         function fillLocs(box, sizes) {
             // Kilka rozmiarow: ten, ktorego glowna polka jest w wierszu; nie wiadomo ktory = wszystkie.
@@ -1237,9 +1240,7 @@
                 force(locs, 'display', 'none');
                 markMain(lokalizacjeP);
                 lokalizacjeP.after(locs, wrap);
-                locBoxes.push({ idt, box: locs });
-                clearTimeout(locTimer);
-                locTimer = setTimeout(loadLocs, 150);
+                showLocs(idt, locs);
 
                 const known = rows[idt];
                 if (known) { // ten sam towar drugi raz na stronie - te same dane
