@@ -996,7 +996,7 @@
         }
 
         // --- CodeM0: jedno zapytanie na wszystkie towary (zbierane przez 150 ms) ---
-        const rows = {};   // idt -> { pills: [], boxes: [], locs: [], m1, list, sizes } (ten sam towar moze byc w kilku wierszach)
+        const rows = {};   // idt -> { pills: [], boxes: [], m1, list } (ten sam towar moze byc w kilku wierszach)
         const queue = new Set();
         let qTimer = null;
         const retry = new Set();   // towary, dla ktorych NEXO jeszcze liczy przychody (od 1.3.32)
@@ -1014,7 +1014,6 @@
                 answered = true;
                 clearTimeout(slow);
                 ids.forEach(id => {
-                    if (data && data.locations) setLocs(id, data.locations[id] || []);
                     const stock = data && data.stock ? data.stock[id] : undefined;
                     if (stock !== undefined && stock !== null) setM1(id, String(stock));
                     else if (!rows[id].m1Done) panelM1(id);
@@ -1060,9 +1059,32 @@
                 t.replaceWith(...t.data.split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
             });
         }
-        function setLocs(idt, sizes) {
-            rows[idt].sizes = sizes;
-            rows[idt].locs.forEach(box => fillLocs(box, sizes));
+        // Dodatkowe polki calego zamowienia jednym zapytaniem (to samo, co "Lokalizacje zamowienia" w CodeM0).
+        const locBoxes = [];    // { idt, box }
+        let locTimer = null;
+        let locSerial = null;
+        let locItems = [];
+        function loadLocs() {
+            const serial = new URLSearchParams(location.search).get('idt') || (typeof IAI !== 'undefined' && IAI._orderId);
+            if (!serial) return;
+            if (String(serial) === locSerial) return showLocs();
+            locSerial = String(serial);
+            locItems = [];
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url: `${CODEM0}/api/locations/order?serial=${encodeURIComponent(serial)}`,
+                timeout: 60000,
+                onload: (r) => {
+                    if (String(serial) !== locSerial) return;
+                    try { locItems = JSON.parse(r.responseText).items || []; } catch (e) { return; }
+                    showLocs();
+                },
+            });
+        }
+        function showLocs() {
+            locBoxes.forEach(({ idt, box }) => fillLocs(box, locItems
+                .filter(i => String(i.productId) === idt)
+                .map(i => ({ main: i.main, extra: (i.extra || []).map(e => e.path || e.code).filter(Boolean) }))));
         }
         function fillLocs(box, sizes) {
             // Kilka rozmiarow: ten, ktorego glowna polka jest w wierszu; nie wiadomo ktory = wszystkie.
@@ -1215,18 +1237,19 @@
                 force(locs, 'display', 'none');
                 markMain(lokalizacjeP);
                 lokalizacjeP.after(locs, wrap);
+                locBoxes.push({ idt, box: locs });
+                clearTimeout(locTimer);
+                locTimer = setTimeout(loadLocs, 150);
 
                 const known = rows[idt];
                 if (known) { // ten sam towar drugi raz na stronie - te same dane
                     known.pills.push(pill);
                     known.boxes.push(box);
-                    known.locs.push(locs);
-                    if (known.sizes) fillLocs(locs, known.sizes);
                     if (known.m1Done) pill.innerHTML = `📦 M1: <strong>${m1Html(known.m1)}</strong>`;
                     if (known.dlvDone) fillBox(box, known.list, known.problem);
                     return;
                 }
-                rows[idt] = { pills: [pill], boxes: [box], locs: [locs] };
+                rows[idt] = { pills: [pill], boxes: [box] };
                 queue.add(idt);
                 clearTimeout(qTimer);
                 qTimer = setTimeout(requestCodeM0, 150);
