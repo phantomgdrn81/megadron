@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.37
+// @version      1.3.38
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -950,25 +950,28 @@
         const FIRST_WAIT = 8000; // po tylu ms bez odpowiedzi CodeM0 stany ida z panelu (przychody czekaja dalej)
 
         GM_addStyle(`
-            .m1-stock-badge { margin-top:4px; padding:2px 8px; border-radius:4px; font-size:12px; display:inline-block;
-                background:#FDF5E6; border:1px solid #D2B48C; color:#721c24; }
-            /* Maly, zwijany box przychodow pod pigulka M1: najnowszy wpis, klik = reszta. Same spany - style panelu go nie rozdmuchuja. */
-            .m1-dlv-box { display:block; width:fit-content; margin-top:3px; padding:0 6px; border-radius:4px; font-size:11px !important; line-height:18px !important;
-                background:#FFFFFF; border:1px solid #D1D5DB; color:#111; }
-            .m1-dlv-box.none { color:#6b7280; }
+            /* Uklad od 1.3.38 (prosba Damiana): nazwa / polki / stan M1 + ostatnia dostawa, wszystko do lewej */
+            .m1-cell, .m1-cell p { text-align:left !important; }
+            .m1-name { font-size:15px !important; font-weight:700 !important; color:#111827 !important; text-decoration:none !important; }
+            .m1-name:hover { text-decoration:underline !important; }
+            .m1-loc { display:inline-flex !important; align-items:center; gap:5px; vertical-align:middle; margin:3px 6px 3px 0; padding:3px 8px; border-radius:6px;
+                background:#eef1f5; color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; line-height:1.2; white-space:nowrap; }
+            .m1-loc small { font-size:10px; opacity:.8; }
+            .m1-loc b { font-size:14px; font-weight:700; }
+            .m1-loc.main { padding:3px 10px; background:#d1fae5; color:#065f46; }
+            .m1-loc.main small { font-size:11px; }
+            .m1-loc.main b { font-size:19px; font-weight:800; }
+            .m1-wrap { flex-wrap:wrap; align-items:center; gap:2px 18px; margin-top:5px; font-size:14px !important; color:#4b5563; }
+            .m1-wrap b { font-size:15px; font-weight:700; color:#111827; }
+            .m1-wrap b.none { padding:1px 8px; border-radius:5px; background:#c42b2b; color:#fff; }
+            .m1-dlv-box { color:#6b7280; }
+            .m1-dlv-box b { color:#374151; }
+            .m1-dlv-box.today, .m1-dlv-box.today b { color:#c42b2b; font-weight:700; }
+            .m1-dlv-box.yesterday, .m1-dlv-box.yesterday b { color:#a64b00; font-weight:700; }
             .m1-dlv-box.more { cursor:pointer; }
-            .m1-dlv { font-weight:700; }
-            .m1-dlv-btn { margin-left:4px; color:inherit; font-size:10px; font-weight:700; user-select:none; }
-            .m1-dlv-list { display:none; margin:1px 0 2px; padding-left:16px; font-weight:600; font-size:11px !important; }
-            .m1-dlv-list div { font-size:11px !important; line-height:16px; }
-            .m1-dlv-list.open { display:block; }
-            /* Polki - plakietki jak w Kompletacji: glowna zielona, dodatkowe szare */
-            .m1-loc { display:inline-block; margin:2px 4px 2px 0; padding:1px 7px; border:1px solid #d9dee5; border-radius:6px; background:#f7f8fa;
-                color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; white-space:nowrap; }
-            .m1-loc.main { padding:2px 10px; border-radius:8px; background:#dcfce7; border-color:#4ade80; color:#166534; }
-            .m1-loc small { font-size:10px; font-weight:600; opacity:.75; margin-right:2px; }
-            .m1-loc b { font-size:13px; font-weight:700; }
-            .m1-loc.main b { font-size:18px; font-weight:800; }
+            .m1-dlv-btn { margin-left:6px; color:#065f46; user-select:none; }
+            .m1-dlv-list { flex:0 0 100%; box-sizing:border-box; margin-top:4px; padding:5px 10px; border-left:3px solid #a7d7c5; background:#f7f9fb; font-size:13px !important; line-height:1.6; }
+            .m1-dlv-list b { font-size:13px; }
         `);
 
         // --- Stan M1 z panelu (zapas) ---
@@ -1038,26 +1041,30 @@
         }
 
         // --- Polki (od 1.3.36, prosba Damiana) ---
+        const PIN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 0 0-14 0C5 14.8 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.3"/></svg>';
         function locBadge(path, main) {
             const i = path.indexOf('\\');
             const badge = document.createElement('span');
             badge.className = main ? 'm1-loc main' : 'm1-loc';
             badge.title = main ? 'Główna lokalizacja' : 'Dodatkowa lokalizacja';
+            badge.dataset.path = path;
+            if (main) badge.innerHTML = PIN;
             const pre = document.createElement('small');
             pre.textContent = i < 0 ? '' : path.slice(0, i);
             const rest = document.createElement('b');
-            rest.textContent = i < 0 ? path : path.slice(i);
+            rest.textContent = path.slice(i + 1);
             badge.append(pre, rest);
             return badge;
         }
-        // Sciezki z linijki "Lokalizacje:" (np. M1\1A\4) w plakietki; reszta tekstu bez zmian, dziala tez bez CodeM0.
+        // Sciezki z linijki "Lokalizacje:" (np. M1\1A\4) w plakietki zamiast napisu; dziala tez bez CodeM0. Bez sciezki napis zostaje.
         function markMain(p) {
             const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
             const nodes = [];
             while (walker.nextNode()) nodes.push(walker.currentNode);
             nodes.filter(t => t.data.includes('\\')).forEach(t => {
-                t.replaceWith(...t.data.split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
+                t.replaceWith(...t.data.replace('Lokalizacje:', '').split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
             });
+            if (p.querySelector('.m1-loc')) nodes.forEach(t => { if (t.isConnected) t.data = t.data.replace('Lokalizacje:', ''); });
         }
         // Dodatkowe polki po numerze towaru (od 1.3.37), towary po kolei; null = nie udalo sie odczytac.
         const locCache = {};    // idt -> Promise z rozmiarami
@@ -1087,29 +1094,31 @@
             if (sizes) return fillLocs(box, sizes);
             box.textContent = '📍 ?';
             box.title = 'Nie udało się sprawdzić dodatkowych lokalizacji (CodeM0 – tylko w sieci firmy)';
-            force(box, 'display', 'block');
+            force(box, 'display', 'inline');
         }
         function fillLocs(box, sizes) {
             // Kilka rozmiarow: ten, ktorego glowna polka jest w wierszu; nie wiadomo ktory = wszystkie.
-            const inRow = box.previousElementSibling.textContent.split(/[\s,;]+/);
+            const inRow = [...box.parentElement.querySelectorAll('.m1-loc.main')].map(b => b.dataset.path);
             const own = sizes.filter(s => inRow.includes(s.main));
             const paths = [...new Set((own.length ? own : sizes).flatMap(s => s.extra))];
             box.textContent = '';
-            force(box, 'display', paths.length ? 'block' : 'none');
+            force(box, 'display', paths.length ? 'inline' : 'none');
             paths.forEach(path => box.appendChild(locBadge(path)));
         }
 
-        // --- Pigulka M1 ---
-        function m1Html(m1) {
-            if (m1 === null || m1 === undefined) return '-';
-            if (m1 === 'jest') return '<i> elektronicznie </i>';
-            return parseInt(m1, 10) === 0 ? 'BRAK' : m1;
+        // --- Stan M1 ---
+        function fillStock(pill, m1) {
+            const b = document.createElement('b');
+            const n = parseInt(m1, 10);
+            b.textContent = m1 === '…' ? m1 : m1 === 'jest' ? 'elektronicznie' : isNaN(n) ? '-' : n === 0 ? 'BRAK' : `${m1} szt.`;
+            if (n === 0) b.className = 'none';
+            pill.replaceChildren('Stan M1: ', b);
         }
         function setM1(idt, m1) {
             const r = rows[idt];
             r.m1Done = true;
             r.m1 = m1;
-            r.pills.forEach(p => { p.innerHTML = `📦 M1: <strong>${m1Html(m1)}</strong>`; });
+            r.pills.forEach(p => fillStock(p, m1));
         }
         function panelM1(idt) {
             if (rows[idt].m1Panel) return;
@@ -1117,22 +1126,23 @@
             fetchM1Panel(idt, m1 => setM1(idt, m1));
         }
 
-        // --- Box przychodow (teksty minimalne, szczegoly w podpowiedzi) ---
-        // "2026-11-11 09:05:00" -> "dziś" / "wczoraj" / "09.11"
+        // --- Dostawy jak w Kompletacji (od 1.3.38): na wierzchu najnowsze PZ, reszta przychodow z 30 dni pod strzalka ---
+        // "2026-11-11 09:05" -> "DZIŚ 09:05" / "WCZORAJ 09:05" / "11.11" / "11.11.2025"
         function dayLabel(date) {
-            const d = new Date(date.replace(' ', 'T'));
+            const [y, m, d] = date.slice(0, 10).split('-').map(Number);
             const today = new Date(); today.setHours(0, 0, 0, 0);
-            const day = new Date(d); day.setHours(0, 0, 0, 0);
-            const diff = Math.round((today - day) / 86400000);
-            if (diff === 0) return 'DZIŚ';
-            if (diff === 1) return 'WCZORAJ';
-            return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
+            const diff = Math.round((today - new Date(y, m - 1, d)) / 86400000);
+            const time = date.slice(11, 16);
+            if (diff === 0) return { cls: 'today', text: `DZIŚ ${time}`.trim() };
+            if (diff === 1) return { cls: 'yesterday', text: `WCZORAJ ${time}`.trim() };
+            return { cls: '', text: date.slice(8, 10) + '.' + date.slice(5, 7) + (y === today.getFullYear() ? '' : '.' + y) };
         }
-        // Ilosc | data (od 1.3.21): "+5 | 25.11", przy innych niz PZ skrot rodzaju: "+1 | 24.11 ZW".
-        // Od 1.3.33 (prosba Damiana) skrot rodzaju zawsze po prawej przy dacie: "+2 | 03.12 PZ", "+1 | 24.11 KWZ".
-        const dlvWhen = (x) => `${dayLabel(x.date)}${x.type ? ' ' + x.type : ''}`;
-        const dlvText = (x) => `+${x.qty} | ${dlvWhen(x)}`;
         const dlvTitle = (x) => `+${x.qty} szt. · ${x.doc || x.type} · ${x.date.slice(0, 16)}`;
+        const dlvQty = (x) => {
+            const b = document.createElement('b');
+            b.textContent = `+${x.qty}`;
+            return b;
+        };
 
         function setDeliveries(idt, list, problem) {
             rows[idt].list = list === null ? null : list;
@@ -1143,55 +1153,38 @@
         // Style panelu IdoSell nadpisuja display divow w komorce towaru - wazne ustawienia wprost na elemencie (od 1.3.19).
         const force = (el, prop, val) => el.style.setProperty(prop, val, 'important');
         function fillBox(box, list, problem) {
+            const wrap = box.parentElement;
+            const old = wrap.querySelector('.m1-dlv-list');
+            if (old) old.remove();
             box.className = 'm1-dlv-box';
-            box.textContent = '';
             box.onclick = null;
-            force(box, 'background', '#FFFFFF');
-            force(box, 'border-color', '#D1D5DB');
-            force(box, 'color', '#111');
-            force(box, 'display', 'block');
-            force(box, 'width', 'fit-content');
-            if (!list || !list.length) {
-                box.classList.add('none');
-                force(box, 'color', '#6b7280');
-                box.textContent = list ? '🚚 -' : problem ? '🚚 !' : '🚚 ?';
-                box.title = list ? 'Brak przychodów na M1 w 30 dni' : problem || 'Przychody z Subiektu – tylko w sieci firmy (brak połączenia z CodeM0)';
-                return;
+            const pz = (list || []).find(x => x.type === 'PZ');
+            const rest = (list || []).filter(x => x !== pz);
+            if (pz) {
+                const when = dayLabel(pz.date);
+                if (when.cls) box.classList.add(when.cls);
+                box.replaceChildren('PZ ', dlvQty(pz), ` · ${when.text}`);
+                box.title = dlvTitle(pz);
+            } else {
+                box.textContent = list ? 'PZ –' : problem ? 'PZ !' : 'PZ ?';
+                box.title = list ? 'Brak PZ wśród ostatnich przychodów z 30 dni' : problem || 'Przychody z Subiektu – tylko w sieci firmy (brak połączenia z CodeM0)';
             }
-            box.title = 'Przychody na M1 z 30 dni (Subiekt: PZ, PW, zwroty KWZ)';
-            // Kolor wg najnowszego przychodu (od 1.3.24, prosba Damiana): DZIŚ niebieski, WCZORAJ zolty, starsze bialy.
-            const when = dayLabel(list[0].date);
-            const tone = when === 'DZIŚ' ? ['#DBEAFE', '#60A5FA', '#1D4ED8'] : when === 'WCZORAJ' ? ['#FEF9C3', '#FACC15', '#854D0E'] : null;
-            if (tone) { force(box, 'background', tone[0]); force(box, 'border-color', tone[1]); force(box, 'color', tone[2]); }
-            box.append('🚚 ');
-            const first = document.createElement('span');
-            first.className = 'm1-dlv';
-            const qty = document.createElement('span'); // najnowsza ilosc na czarno (prosba Damiana)
-            qty.textContent = `+${list[0].qty}`;
-            qty.style.setProperty('color', '#111', 'important');
-            qty.style.setProperty('font-weight', '800', 'important'); // pogrubiona (styl panelu moze zdejmowac bold)
-            first.append(qty, ` | ${dlvWhen(list[0])}`);
-            first.title = dlvTitle(list[0]);
-            box.appendChild(first);
-            if (list.length < 2) return;
+            if (!rest.length) return;
 
-            const more = document.createElement('div');
+            const more = document.createElement('span');
             more.className = 'm1-dlv-list';
             force(more, 'display', 'none');
-            force(more, 'text-align', 'left');
-            list.slice(1).forEach(x => {
-                const li = document.createElement('div');
+            rest.forEach(x => {
+                const li = document.createElement('span');
                 force(li, 'display', 'block');
-                li.textContent = dlvText(x);
+                li.append(dlvQty(x), ` · ${dayLabel(x.date).text} · ${x.type === 'KWZ' ? 'KWZ (zwrot)' : x.type}`);
                 li.title = dlvTitle(x);
                 more.appendChild(li);
             });
-            const n = list.length - 1;
             const btn = document.createElement('span');
             btn.className = 'm1-dlv-btn';
-            btn.setAttribute('role', 'button');
             btn.textContent = '▾';
-            btn.title = `Starsze przychody: ${n}`;
+            btn.title = `Pozostałe przychody: ${rest.length}`;
             box.classList.add('more');
             box.onclick = (e) => {
                 e.preventDefault();
@@ -1200,7 +1193,8 @@
                 force(more, 'display', open ? 'block' : 'none');
                 btn.textContent = open ? '▴' : '▾';
             };
-            box.append(btn, more);
+            box.appendChild(btn);
+            wrap.appendChild(more);
         }
 
         // --- Wiersze towarow: od razu pigulka + box, dane jednym zapytaniem ---
@@ -1219,34 +1213,31 @@
                 const lokalizacjeP = [...nameTd.querySelectorAll('p')].find(p => p.textContent.includes('Lokalizacje:'));
                 if (!lokalizacjeP || lokalizacjeP.parentElement.querySelector('.m1-stock-badge')) return;
 
-                const pill = document.createElement('div');
+                nameTd.classList.add('m1-cell');
+                const name = [...nameTd.querySelectorAll('a[onclick*="showProductInfo"]')].find(x => x.textContent.trim());
+                if (name) name.classList.add('m1-name');
+                const pill = document.createElement('span');
                 pill.className = 'm1-stock-badge';
-                pill.innerHTML = '📦 M1: <strong>…</strong>';
-                const box = document.createElement('div');
-                box.className = 'm1-dlv-box none';
-                box.textContent = '🚚 …';
-                force(box, 'display', 'block');
-                force(box, 'width', 'fit-content');
-                // Wspolna otoczka (od 1.3.20): idzie za wyrownaniem komorki jak dawna pigulka, box zawsze tuz pod M1 i na srodku pod nia.
-                const wrap = document.createElement('span');
+                fillStock(pill, '…');
+                const box = document.createElement('span');
+                box.className = 'm1-dlv-box';
+                box.textContent = 'PZ …';
+                const wrap = document.createElement('div');
                 wrap.className = 'm1-wrap';
-                force(wrap, 'display', 'inline-flex');
-                force(wrap, 'flex-direction', 'column');
-                force(wrap, 'align-items', 'center');
-                force(wrap, 'vertical-align', 'top');
-                force(pill, 'display', 'block');
+                force(wrap, 'display', 'flex');
                 wrap.append(pill, box);
-                const locs = document.createElement('div');
+                const locs = document.createElement('span');
                 force(locs, 'display', 'none');
                 markMain(lokalizacjeP);
-                lokalizacjeP.after(locs, wrap);
+                lokalizacjeP.append(locs);
+                lokalizacjeP.after(wrap);
                 showLocs(idt, locs);
 
                 const known = rows[idt];
                 if (known) { // ten sam towar drugi raz na stronie - te same dane
                     known.pills.push(pill);
                     known.boxes.push(box);
-                    if (known.m1Done) pill.innerHTML = `📦 M1: <strong>${m1Html(known.m1)}</strong>`;
+                    if (known.m1Done) fillStock(pill, known.m1);
                     if (known.dlvDone) fillBox(box, known.list, known.problem);
                     return;
                 }
