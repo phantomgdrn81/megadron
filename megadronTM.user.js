@@ -963,11 +963,12 @@
             .m1-dlv-list div { font-size:11px !important; line-height:16px; }
             .m1-dlv-list.open { display:block; }
             /* Polki - plakietki jak w Kompletacji: glowna zielona, dodatkowe szare */
-            .m1-loc { display:inline-block; margin:2px 4px 2px 0; padding:2px 10px; border:1px solid #d9dee5; border-radius:8px; background:#f7f8fa;
+            .m1-loc { display:inline-block; margin:2px 4px 2px 0; padding:1px 7px; border:1px solid #d9dee5; border-radius:6px; background:#f7f8fa;
                 color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; white-space:nowrap; }
-            .m1-loc.main { background:#dcfce7; border-color:#4ade80; color:#166534; }
-            .m1-loc small { font-size:11px; font-weight:600; opacity:.75; margin-right:2px; }
-            .m1-loc b { font-size:18px; font-weight:800; }
+            .m1-loc.main { padding:2px 10px; border-radius:8px; background:#dcfce7; border-color:#4ade80; color:#166534; }
+            .m1-loc small { font-size:10px; font-weight:600; opacity:.75; margin-right:2px; }
+            .m1-loc b { font-size:13px; font-weight:700; }
+            .m1-loc.main b { font-size:18px; font-weight:800; }
         `);
 
         // --- Stan M1 z panelu (zapas) ---
