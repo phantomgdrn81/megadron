@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.40
+// @version      1.3.41
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -962,7 +962,7 @@
                 background:#eef1f5; color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; line-height:1.2; white-space:nowrap; }
             .m1-loc small { font-size:10px; opacity:.8; }
             .m1-loc b { font-size:14px; font-weight:700; }
-            .m1-loc.main { padding:3px 10px; background:#d1fae5; color:#065f46; }
+            .m1-loc.main { padding:3px 10px; background:#e8faf1; color:#065f46; }
             .m1-loc.main small { font-size:11px; }
             .m1-loc.main b { font-size:19px; font-weight:800; }
             .m1-wrap { flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 4px; font-size:12px !important; color:#4b5563; }
@@ -970,10 +970,11 @@
             .m1-wrap b.none { padding:0 6px; border-radius:5px; background:#c42b2b; color:#fff; }
             .m1-dlv-box { color:#6b7280; }
             .m1-dlv-box b { color:#374151; }
-            /* Dzis / wczoraj: cale okienko w kolorze (od 1.3.40) */
-            .m1-dlv-box.today { background:#c42b2b; border-color:#c42b2b !important; }
-            .m1-dlv-box.yesterday { background:#a64b00; border-color:#a64b00 !important; }
-            .m1-dlv-box.today, .m1-dlv-box.yesterday, .m1-dlv-box.today *, .m1-dlv-box.yesterday * { color:#fff; font-weight:700; }
+            /* Dzis / wczoraj: cale okienko w bladym kolorze (od 1.3.41) */
+            .m1-dlv-box.today { background:#fde4e4; border-color:#f2b8b8 !important; }
+            .m1-dlv-box.yesterday { background:#fdeed9; border-color:#efcc9c !important; }
+            .m1-dlv-box.today, .m1-dlv-box.today * { color:#a32020; font-weight:700; }
+            .m1-dlv-box.yesterday, .m1-dlv-box.yesterday * { color:#8a4300; font-weight:700; }
             .m1-dlv-box.more { cursor:pointer; }
             .m1-dlv-btn { margin-left:6px; color:#065f46; user-select:none; }
             .m1-dlv-list { flex:0 0 100%; box-sizing:border-box; padding:5px 10px; border:1px solid #dbe1e8; border-radius:8px; background:#f7f9fb; font-size:12px !important; line-height:1.6; }
@@ -1132,7 +1133,7 @@
             fetchM1Panel(idt, m1 => setM1(idt, m1));
         }
 
-        // --- Dostawy jak w Kompletacji (od 1.3.38): na wierzchu najnowsze PZ, reszta przychodow z 30 dni pod strzalka ---
+        // --- Dostawy jak w Kompletacji (od 1.3.38): na wierzchu najnowsza dostawa, reszta przychodow z 30 dni pod strzalka ---
         // "2026-11-11 09:05" -> "DZIŚ 09:05" / "WCZORAJ 09:05" / "11.11" / "11.11.2025"
         function dayLabel(date) {
             const [y, m, d] = date.slice(0, 10).split('-').map(Number);
@@ -1150,11 +1151,63 @@
             return b;
         };
 
+        // --- Data i ilosc z "Historii zmian stanow" IdoSell (od 1.3.41, prosba Damiana), z Subiektu tylko rodzaj dokumentu ---
+        // Strona historii -> dodania na M1 z 30 dni, najnowsze pierwsze; null = nie ma tabeli.
+        function parseHistory(html) {
+            const text = (c) => c.textContent.replace(/\s+/g, ' ').trim();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const trs = [...doc.querySelectorAll('tr')];
+            const head = trs.find(tr => [...tr.children].some(c => text(c).toLowerCase() === 'wartość zmiany'));
+            if (!head) return null;
+            const cols = [...head.children].map(c => text(c).toLowerCase());
+            const [iDate, iStock, iQty, iWhat] = ['data', 'magazyn', 'wartość zmiany', 'dotyczy'].map(n => cols.indexOf(n));
+            if (iDate < 0 || iStock < 0) return null;
+            const since = Date.now() - 30 * 86400000;
+            return trs.filter(tr => tr !== head && tr.parentElement.closest('table') === head.closest('table') && tr.children.length > iQty)
+                .map(tr => [...tr.children].map(text))
+                .filter(td => td[iStock].toUpperCase() === 'M1' && new Date(td[iDate].replace(' ', 'T')) >= since && !/^zamówienie/i.test(td[iWhat] || ''))
+                .map(td => ({ qty: parseFloat(td[iQty].replace(',', '.').replace(/[^0-9.-]/g, '')), date: td[iDate], type: '', doc: 'IdoSell: ' + (td[iWhat] || 'dodanie do magazynu') }))
+                .filter(x => x.qty > 0)
+                .sort((a, b) => b.date.localeCompare(a.date));
+        }
+        function loadHistory(idt) {
+            const get = (paths) => {
+                const next = () => paths.length > 1 ? get(paths.slice(1)) : setHistory(idt, null);
+                GM_xmlhttpRequest({
+                    method: 'GET',
+                    url: `https://client6220.idosell.com${paths[0]}?idt=${idt}`,
+                    timeout: 20000,
+                    onload: (r) => { const list = parseHistory(r.responseText); list ? setHistory(idt, list) : next(); },
+                    onerror: next,
+                    ontimeout: next,
+                });
+            };
+            get(['/panel/product-quantity-history.php', '/panel/app/product-quantity-history.php']);
+        }
+        // Rodzaj dokumentu: ta sama ilosc w Subiekcie, daty do 3 dni od siebie (kazdy dokument raz).
+        function withTypes(history, docs) {
+            const free = [...docs];
+            const day = (d) => new Date(d.slice(0, 10)).getTime();
+            return history.slice(0, 5).map(x => {
+                const i = free.findIndex(d => d.qty === x.qty && Math.abs(day(d.date) - day(x.date)) <= 3 * 86400000);
+                if (i < 0) return x;
+                const [d] = free.splice(i, 1);
+                return { ...x, type: d.type, doc: d.doc || d.type };
+            });
+        }
+        function setHistory(idt, history) {
+            rows[idt].history = history;
+            showDeliveries(idt);
+        }
         function setDeliveries(idt, list, problem) {
-            rows[idt].list = list === null ? null : list;
-            rows[idt].problem = problem || null;
-            rows[idt].dlvDone = true;
-            rows[idt].boxes.forEach(b => fillBox(b, list, problem));
+            Object.assign(rows[idt], { list, problem: problem || null, dlvDone: true });
+            showDeliveries(idt);
+        }
+        // Historia IdoSell ma pierwszenstwo; gdy jej nie ma albo jest pusta - Subiekt.
+        function showDeliveries(idt, boxes = rows[idt].boxes) {
+            const { history, list, problem, dlvDone } = rows[idt];
+            if (history && history.length) return boxes.forEach(b => fillBox(b, withTypes(history, list || [])));
+            if (history !== undefined && dlvDone) boxes.forEach(b => fillBox(b, list, problem));
         }
         // Style panelu IdoSell nadpisuja display divow w komorce towaru - wazne ustawienia wprost na elemencie (od 1.3.19).
         const force = (el, prop, val) => el.style.setProperty(prop, val, 'important');
@@ -1164,12 +1217,12 @@
             if (old) old.remove();
             box.className = 'm1-dlv-box m1-seg';
             box.onclick = null;
-            const pz = (list || []).find(x => x.type === 'PZ');
+            const pz = (list || []).find(x => x.type === 'PZ' || !x.type);
             const rest = (list || []).filter(x => x !== pz);
             if (pz) {
                 const when = dayLabel(pz.date);
                 if (when.cls) box.classList.add(when.cls);
-                box.replaceChildren('PZ ', dlvQty(pz), ` · ${when.text}`);
+                box.replaceChildren(pz.type ? 'PZ ' : 'Dodano ', dlvQty(pz), ` · ${when.text}`);
                 box.title = dlvTitle(pz);
             } else {
                 box.textContent = list ? 'PZ –' : problem ? 'PZ !' : 'PZ ?';
@@ -1183,7 +1236,7 @@
             rest.forEach(x => {
                 const li = document.createElement('span');
                 force(li, 'display', 'block');
-                li.append(dlvQty(x), ` · ${dayLabel(x.date).text} · ${x.type === 'KWZ' ? 'KWZ (zwrot)' : x.type}`);
+                li.append(dlvQty(x), ` · ${dayLabel(x.date).text} · ${x.type === 'KWZ' ? 'KWZ (zwrot)' : x.type || 'dodano'}`);
                 li.title = dlvTitle(x);
                 more.appendChild(li);
             });
@@ -1245,10 +1298,11 @@
                     known.pills.push(pill);
                     known.boxes.push(box);
                     if (known.m1Done) fillStock(pill, known.m1);
-                    if (known.dlvDone) fillBox(box, known.list, known.problem);
+                    showDeliveries(idt, [box]);
                     return;
                 }
                 rows[idt] = { pills: [pill], boxes: [box] };
+                loadHistory(idt);
                 queue.add(idt);
                 clearTimeout(qTimer);
                 qTimer = setTimeout(requestCodeM0, 150);
