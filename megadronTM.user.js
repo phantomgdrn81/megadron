@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.41
+// @version      1.3.42
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -955,7 +955,7 @@
             .m1-name { font-size:15px !important; font-weight:700 !important; color:#111827 !important; text-decoration:none !important; }
             .m1-name:hover { text-decoration:underline !important; }
             /* Delikatna ramka: stan i dostawa osobno (od 1.3.39) */
-            .m1-seg { box-sizing:border-box; width:fit-content; max-width:100%; padding:2px 8px !important; border:1px solid #dbe1e8 !important; border-radius:8px; background:#fff; }
+            .m1-seg { box-sizing:border-box; width:fit-content; max-width:100%; padding:0 6px !important; border:1px solid #dbe1e8 !important; border-radius:6px; line-height:17px; background:#fff; }
             .m1-stock-badge { background:#fbf0c8; border-color:#e2c766 !important; }
             .m1-locs { margin:6px 0 !important; }
             .m1-loc { display:inline-flex !important; align-items:center; gap:5px; vertical-align:middle; margin:2px 6px 2px 0; padding:3px 8px; border-radius:6px;
@@ -965,9 +965,9 @@
             .m1-loc.main { padding:3px 10px; background:#e8faf1; color:#065f46; }
             .m1-loc.main small { font-size:11px; }
             .m1-loc.main b { font-size:19px; font-weight:800; }
-            .m1-wrap { flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 4px; font-size:12px !important; color:#4b5563; }
-            .m1-wrap b { font-size:13px; font-weight:700; color:#111827; }
-            .m1-wrap b.none { padding:0 6px; border-radius:5px; background:#c42b2b; color:#fff; }
+            .m1-wrap { flex-wrap:wrap; align-items:center; gap:5px; margin:0 0 4px; font-size:11px !important; color:#4b5563; }
+            .m1-wrap b { font-size:11px; font-weight:700; color:#111827; }
+            .m1-wrap b.none { padding:0 4px; border-radius:5px; background:#c42b2b; color:#fff; }
             .m1-dlv-box { color:#6b7280; }
             .m1-dlv-box b { color:#374151; }
             /* Dzis / wczoraj: cale okienko w bladym kolorze (od 1.3.41) */
@@ -977,8 +977,8 @@
             .m1-dlv-box.yesterday, .m1-dlv-box.yesterday * { color:#8a4300; font-weight:700; }
             .m1-dlv-box.more { cursor:pointer; }
             .m1-dlv-btn { margin-left:6px; color:#065f46; user-select:none; }
-            .m1-dlv-list { flex:0 0 100%; box-sizing:border-box; padding:5px 10px; border:1px solid #dbe1e8; border-radius:8px; background:#f7f9fb; font-size:12px !important; line-height:1.6; }
-            .m1-dlv-list b { font-size:12px; }
+            .m1-dlv-list { flex:0 0 100%; box-sizing:border-box; padding:5px 10px; border:1px solid #dbe1e8; border-radius:8px; background:#f7f9fb; font-size:11px !important; line-height:1.6; }
+            .m1-dlv-list b { font-size:11px; }
         `);
 
         // --- Stan M1 z panelu (zapas) ---
