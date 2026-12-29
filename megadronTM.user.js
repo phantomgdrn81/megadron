@@ -1059,35 +1059,29 @@
                 t.replaceWith(...t.data.split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
             });
         }
-        // Dodatkowe polki: najpierw cale zamowienie jednym zapytaniem, a towar, ktorego tam nie ma - osobno (od 1.3.37).
-        const getLocs = (path) => new Promise(resolve => GM_xmlhttpRequest({ // null = brak polaczenia
-            method: 'GET',
-            url: `${CODEM0}/api/locations/${path}`,
-            timeout: 60000,
-            onload: (r) => { try { resolve(JSON.parse(r.responseText)); } catch (e) { resolve({}); } },
-            onerror: () => resolve(null),
-            ontimeout: () => resolve(null),
-        }));
-        // Po skanie numeru zamowienia nie ma w adresie, a panel ustawia go pozniej niz wiersze towarow.
-        async function orderLocs() {
-            for (let i = 0; i < 15; i++) {
-                const serial = new URLSearchParams(location.search).get('idt') || (typeof IAI !== 'undefined' && IAI._orderId);
-                if (serial) return getLocs('order?serial=' + encodeURIComponent(serial));
-                await new Promise(r => setTimeout(r, 300));
-            }
-            return {};
-        }
-        let order = null;
-        const locCache = {};    // idt -> Promise z rozmiarami; null = nie udalo sie odczytac
-        async function loadSizes(idt) {
-            const toSizes = (list) => list.map(i => ({ main: i.main, extra: (i.extra || []).map(e => e.path || e.code).filter(Boolean) }));
-            const data = await (order = order || orderLocs());
-            if (!data) return null;
-            const items = (data.items || []).filter(i => String(i.productId) === idt && i.main);
-            if (items.length) return toSizes(items);
-            const p = await getLocs('product?code=' + idt);
-            return p && String(p.productId) === idt ? toSizes(p.sizes || []) : null;
-        }
+        // Dodatkowe polki po numerze towaru (od 1.3.37), towary po kolei; null = nie udalo sie odczytac.
+        const locCache = {};    // idt -> Promise z rozmiarami
+        let locQueue = Promise.resolve();
+        let locOffline = false;
+        const askLocs = (idt) => new Promise(resolve => {
+            if (locOffline) return resolve(null);
+            const offline = () => { locOffline = true; resolve(null); };
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url: `${CODEM0}/api/locations/product?code=${idt}`,
+                timeout: 30000,
+                onload: (r) => {
+                    try {
+                        const p = JSON.parse(r.responseText);
+                        resolve(String(p.productId) !== idt ? null : p.sizes.map(s => (
+                            { main: s.main, extra: (s.extra || []).map(e => e.path || e.code).filter(Boolean) })));
+                    } catch (e) { resolve(null); }
+                },
+                onerror: offline,
+                ontimeout: () => resolve(null),
+            });
+        });
+        const loadSizes = (idt) => (locQueue = locQueue.then(() => askLocs(idt)));
         async function showLocs(idt, box) {
             const sizes = await (locCache[idt] = locCache[idt] || loadSizes(idt));
             if (sizes) return fillLocs(box, sizes);
