@@ -954,12 +954,11 @@
             .m1-cell, .m1-cell p { text-align:left !important; }
             .m1-name { font-size:15px !important; font-weight:700 !important; color:#111827 !important; text-decoration:none !important; }
             .m1-name:hover { text-decoration:underline !important; }
-            /* Delikatna ramka: polki, stan, dostawa osobno (od 1.3.39) */
+            /* Delikatna ramka: stan i dostawa osobno (od 1.3.39) */
             .m1-seg { box-sizing:border-box; width:fit-content; max-width:100%; padding:4px 10px !important; border:1px solid #dbe1e8 !important; border-radius:8px; background:#fff; }
-            p.m1-seg { margin:8px 0 !important; padding:2px 6px !important; }
+            .m1-locs { margin:6px 0 !important; }
             .m1-loc { display:inline-flex !important; align-items:center; gap:5px; vertical-align:middle; margin:2px 6px 2px 0; padding:3px 8px; border-radius:6px;
                 background:#eef1f5; color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; line-height:1.2; white-space:nowrap; }
-            .m1-seg > .m1-loc:nth-last-child(2):has(+ span[style*="none"]), .m1-seg > span > .m1-loc:last-child { margin-right:0; }
             .m1-loc small { font-size:10px; opacity:.8; }
             .m1-loc b { font-size:14px; font-weight:700; }
             .m1-loc.main { padding:3px 10px; background:#d1fae5; color:#065f46; }
@@ -1234,7 +1233,7 @@
                 force(locs, 'display', 'none');
                 markMain(lokalizacjeP);
                 lokalizacjeP.append(locs);
-                lokalizacjeP.classList.add('m1-seg');
+                lokalizacjeP.classList.add('m1-locs');
                 lokalizacjeP.after(wrap);
                 showLocs(idt, locs);
 
