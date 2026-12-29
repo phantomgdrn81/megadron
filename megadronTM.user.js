@@ -962,9 +962,10 @@
             .m1-dlv-list { display:none; margin:1px 0 2px; padding-left:16px; font-weight:600; font-size:11px !important; }
             .m1-dlv-list div { font-size:11px !important; line-height:16px; }
             .m1-dlv-list.open { display:block; }
-            /* Dodatkowe polki - plakietki jak w Kompletacji */
+            /* Polki - plakietki jak w Kompletacji: glowna zielona, dodatkowe szare */
             .m1-loc { display:inline-block; margin:2px 4px 2px 0; padding:2px 10px; border:1px solid #d9dee5; border-radius:8px; background:#f7f8fa;
                 color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; white-space:nowrap; }
+            .m1-loc.main { background:#dcfce7; border-color:#4ade80; color:#166534; }
             .m1-loc small { font-size:11px; font-weight:600; opacity:.75; margin-right:2px; }
             .m1-loc b { font-size:18px; font-weight:800; }
         `);
@@ -1036,7 +1037,28 @@
             });
         }
 
-        // --- Dodatkowe polki (od 1.3.36, prosba Damiana) ---
+        // --- Polki (od 1.3.36, prosba Damiana) ---
+        function locBadge(path, main) {
+            const i = path.indexOf('\\');
+            const badge = document.createElement('span');
+            badge.className = main ? 'm1-loc main' : 'm1-loc';
+            badge.title = main ? 'Główna lokalizacja' : 'Dodatkowa lokalizacja';
+            const pre = document.createElement('small');
+            pre.textContent = i < 0 ? '' : path.slice(0, i);
+            const rest = document.createElement('b');
+            rest.textContent = i < 0 ? path : path.slice(i);
+            badge.append(pre, rest);
+            return badge;
+        }
+        // Sciezki z linijki "Lokalizacje:" (np. M1\1A\4) w plakietki; reszta tekstu bez zmian, dziala tez bez CodeM0.
+        function markMain(p) {
+            const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            nodes.filter(t => t.data.includes('\\')).forEach(t => {
+                t.replaceWith(...t.data.split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
+            });
+        }
         function setLocs(idt, sizes) {
             rows[idt].sizes = sizes;
             rows[idt].locs.forEach(box => fillLocs(box, sizes));
@@ -1048,18 +1070,7 @@
             const paths = [...new Set((own.length ? own : sizes).flatMap(s => s.extra))];
             box.textContent = '';
             force(box, 'display', paths.length ? 'block' : 'none');
-            paths.forEach(path => {
-                const i = path.indexOf('\\');
-                const badge = document.createElement('span');
-                badge.className = 'm1-loc';
-                badge.title = 'Dodatkowa lokalizacja';
-                const pre = document.createElement('small');
-                pre.textContent = i < 0 ? '' : path.slice(0, i);
-                const rest = document.createElement('b');
-                rest.textContent = i < 0 ? path : path.slice(i);
-                badge.append(pre, rest);
-                box.appendChild(badge);
-            });
+            paths.forEach(path => box.appendChild(locBadge(path)));
         }
 
         // --- Pigulka M1 ---
@@ -1201,6 +1212,7 @@
                 wrap.append(pill, box);
                 const locs = document.createElement('div');
                 force(locs, 'display', 'none');
+                markMain(lokalizacjeP);
                 lokalizacjeP.after(locs, wrap);
 
                 const known = rows[idt];
