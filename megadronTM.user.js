@@ -962,7 +962,7 @@
                 background:#eef1f5; color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; line-height:1.2; white-space:nowrap; }
             .m1-loc small { font-size:10px; opacity:.8; }
             .m1-loc b { font-size:14px; font-weight:700; }
-            .m1-loc.main { padding:3px 10px; background:#d1fae5; color:#065f46; }
+            .m1-loc.main { padding:3px 10px; background:#e8faf1; color:#065f46; }
             .m1-loc.main small { font-size:11px; }
             .m1-loc.main b { font-size:19px; font-weight:800; }
             .m1-wrap { flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 4px; font-size:12px !important; color:#4b5563; }
