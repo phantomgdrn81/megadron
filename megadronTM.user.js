@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.36
+// @version      1.3.37
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -1059,32 +1059,41 @@
                 t.replaceWith(...t.data.split(/([^\s,;:()]*\\[^\s,;()]*)/).map(x => x.includes('\\') ? locBadge(x, true) : x));
             });
         }
-        // Dodatkowe polki calego zamowienia jednym zapytaniem (to samo, co "Lokalizacje zamowienia" w CodeM0).
-        const locBoxes = [];    // { idt, box }
-        let locTimer = null;
-        let locSerial = null;
-        let locItems = [];
-        function loadLocs() {
-            const serial = new URLSearchParams(location.search).get('idt') || (typeof IAI !== 'undefined' && IAI._orderId);
-            if (!serial) return;
-            if (String(serial) === locSerial) return showLocs();
-            locSerial = String(serial);
-            locItems = [];
-            GM_xmlhttpRequest({
-                method: 'GET',
-                url: `${CODEM0}/api/locations/order?serial=${encodeURIComponent(serial)}`,
-                timeout: 60000,
-                onload: (r) => {
-                    if (String(serial) !== locSerial) return;
-                    try { locItems = JSON.parse(r.responseText).items || []; } catch (e) { return; }
-                    showLocs();
-                },
-            });
+        // Dodatkowe polki: najpierw cale zamowienie jednym zapytaniem, a towar, ktorego tam nie ma - osobno (od 1.3.37).
+        const getLocs = (path) => new Promise(resolve => GM_xmlhttpRequest({ // null = brak polaczenia
+            method: 'GET',
+            url: `${CODEM0}/api/locations/${path}`,
+            timeout: 60000,
+            onload: (r) => { try { resolve(JSON.parse(r.responseText)); } catch (e) { resolve({}); } },
+            onerror: () => resolve(null),
+            ontimeout: () => resolve(null),
+        }));
+        // Po skanie numeru zamowienia nie ma w adresie, a panel ustawia go pozniej niz wiersze towarow.
+        async function orderLocs() {
+            for (let i = 0; i < 15; i++) {
+                const serial = new URLSearchParams(location.search).get('idt') || (typeof IAI !== 'undefined' && IAI._orderId);
+                if (serial) return getLocs('order?serial=' + encodeURIComponent(serial));
+                await new Promise(r => setTimeout(r, 300));
+            }
+            return {};
         }
-        function showLocs() {
-            locBoxes.forEach(({ idt, box }) => fillLocs(box, locItems
-                .filter(i => String(i.productId) === idt)
-                .map(i => ({ main: i.main, extra: (i.extra || []).map(e => e.path || e.code).filter(Boolean) }))));
+        let order = null;
+        const locCache = {};    // idt -> Promise z rozmiarami; null = nie udalo sie odczytac
+        async function loadSizes(idt) {
+            const toSizes = (list) => list.map(i => ({ main: i.main, extra: (i.extra || []).map(e => e.path || e.code).filter(Boolean) }));
+            const data = await (order = order || orderLocs());
+            if (!data) return null;
+            const items = (data.items || []).filter(i => String(i.productId) === idt && i.main);
+            if (items.length) return toSizes(items);
+            const p = await getLocs('product?code=' + idt);
+            return p && String(p.productId) === idt ? toSizes(p.sizes || []) : null;
+        }
+        async function showLocs(idt, box) {
+            const sizes = await (locCache[idt] = locCache[idt] || loadSizes(idt));
+            if (sizes) return fillLocs(box, sizes);
+            box.textContent = '📍 ?';
+            box.title = 'Nie udało się sprawdzić dodatkowych lokalizacji (CodeM0 – tylko w sieci firmy)';
+            force(box, 'display', 'block');
         }
         function fillLocs(box, sizes) {
             // Kilka rozmiarow: ten, ktorego glowna polka jest w wierszu; nie wiadomo ktory = wszystkie.
@@ -1237,9 +1246,7 @@
                 force(locs, 'display', 'none');
                 markMain(lokalizacjeP);
                 lokalizacjeP.after(locs, wrap);
-                locBoxes.push({ idt, box: locs });
-                clearTimeout(locTimer);
-                locTimer = setTimeout(loadLocs, 150);
+                showLocs(idt, locs);
 
                 const known = rows[idt];
                 if (known) { // ten sam towar drugi raz na stronie - te same dane
