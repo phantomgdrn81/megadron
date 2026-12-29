@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.38
+// @version      1.3.39
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -954,14 +954,18 @@
             .m1-cell, .m1-cell p { text-align:left !important; }
             .m1-name { font-size:15px !important; font-weight:700 !important; color:#111827 !important; text-decoration:none !important; }
             .m1-name:hover { text-decoration:underline !important; }
-            .m1-loc { display:inline-flex !important; align-items:center; gap:5px; vertical-align:middle; margin:3px 6px 3px 0; padding:3px 8px; border-radius:6px;
+            /* Delikatna ramka: polki, stan, dostawa osobno (od 1.3.39) */
+            .m1-seg { box-sizing:border-box; width:fit-content; max-width:100%; padding:4px 10px !important; border:1px solid #dbe1e8 !important; border-radius:8px; background:#fff; }
+            p.m1-seg { margin:8px 0 !important; padding:2px 6px !important; }
+            .m1-loc { display:inline-flex !important; align-items:center; gap:5px; vertical-align:middle; margin:2px 6px 2px 0; padding:3px 8px; border-radius:6px;
                 background:#eef1f5; color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; line-height:1.2; white-space:nowrap; }
+            .m1-seg > .m1-loc:nth-last-child(2):has(+ span[style*="none"]), .m1-seg > span > .m1-loc:last-child { margin-right:0; }
             .m1-loc small { font-size:10px; opacity:.8; }
             .m1-loc b { font-size:14px; font-weight:700; }
             .m1-loc.main { padding:3px 10px; background:#d1fae5; color:#065f46; }
             .m1-loc.main small { font-size:11px; }
             .m1-loc.main b { font-size:19px; font-weight:800; }
-            .m1-wrap { flex-wrap:wrap; align-items:center; gap:2px 18px; margin-top:5px; font-size:14px !important; color:#4b5563; }
+            .m1-wrap { flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 4px; font-size:14px !important; color:#4b5563; }
             .m1-wrap b { font-size:15px; font-weight:700; color:#111827; }
             .m1-wrap b.none { padding:1px 8px; border-radius:5px; background:#c42b2b; color:#fff; }
             .m1-dlv-box { color:#6b7280; }
@@ -970,7 +974,7 @@
             .m1-dlv-box.yesterday, .m1-dlv-box.yesterday b { color:#a64b00; font-weight:700; }
             .m1-dlv-box.more { cursor:pointer; }
             .m1-dlv-btn { margin-left:6px; color:#065f46; user-select:none; }
-            .m1-dlv-list { flex:0 0 100%; box-sizing:border-box; margin-top:4px; padding:5px 10px; border-left:3px solid #a7d7c5; background:#f7f9fb; font-size:13px !important; line-height:1.6; }
+            .m1-dlv-list { flex:0 0 100%; box-sizing:border-box; padding:5px 10px; border:1px solid #dbe1e8; border-radius:8px; background:#f7f9fb; font-size:13px !important; line-height:1.6; }
             .m1-dlv-list b { font-size:13px; }
         `);
 
@@ -1156,7 +1160,7 @@
             const wrap = box.parentElement;
             const old = wrap.querySelector('.m1-dlv-list');
             if (old) old.remove();
-            box.className = 'm1-dlv-box';
+            box.className = 'm1-dlv-box m1-seg';
             box.onclick = null;
             const pz = (list || []).find(x => x.type === 'PZ');
             const rest = (list || []).filter(x => x !== pz);
@@ -1217,10 +1221,10 @@
                 const name = [...nameTd.querySelectorAll('a[onclick*="showProductInfo"]')].find(x => x.textContent.trim());
                 if (name) name.classList.add('m1-name');
                 const pill = document.createElement('span');
-                pill.className = 'm1-stock-badge';
+                pill.className = 'm1-stock-badge m1-seg';
                 fillStock(pill, '…');
                 const box = document.createElement('span');
-                box.className = 'm1-dlv-box';
+                box.className = 'm1-dlv-box m1-seg';
                 box.textContent = 'PZ …';
                 const wrap = document.createElement('div');
                 wrap.className = 'm1-wrap';
@@ -1230,6 +1234,7 @@
                 force(locs, 'display', 'none');
                 markMain(lokalizacjeP);
                 lokalizacjeP.append(locs);
+                lokalizacjeP.classList.add('m1-seg');
                 lokalizacjeP.after(wrap);
                 showLocs(idt, locs);
 
