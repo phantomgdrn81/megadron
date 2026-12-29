@@ -956,6 +956,7 @@
             .m1-name:hover { text-decoration:underline !important; }
             /* Delikatna ramka: stan i dostawa osobno (od 1.3.39) */
             .m1-seg { box-sizing:border-box; width:fit-content; max-width:100%; padding:4px 10px !important; border:1px solid #dbe1e8 !important; border-radius:8px; background:#fff; }
+            .m1-stock-badge { background:#fbf0c8; border-color:#e2c766 !important; }
             .m1-locs { margin:6px 0 !important; }
             .m1-loc { display:inline-flex !important; align-items:center; gap:5px; vertical-align:middle; margin:2px 6px 2px 0; padding:3px 8px; border-radius:6px;
                 background:#eef1f5; color:#374151; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; line-height:1.2; white-space:nowrap; }
