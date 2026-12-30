@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Megadron Scripts Packed
 // @namespace    megadron.pl
-// @version      1.3.42
+// @version      1.3.43
 // @description  do repozytorium
 // @author       DF
 // @match        https://client6220.idosell.com/*
@@ -939,15 +939,15 @@
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // STAN M1 + PRZYCHODY NA M1 (30 dni) PRZY PAKOWANIU - z CodeM0, tylko w sieci firmy
+    // PAKOWANIE: POLKI I STAN M1 (z CodeM0, sieć firmy) + PRZYJĘCIA NA M1 (z IdoSell)
     // ════════════════════════════════════════════════════════════════════════
-    // Od 1.3.18 (szybkosc): jedno zbiorcze zapytanie do CodeM0 po stany M1 i przychody wszystkich towarow ze strony.
+    // Od 1.3.18 (szybkosc): jedno zbiorcze zapytanie do CodeM0 po stany M1 wszystkich towarow ze strony.
     // Panel IdoSell (wolna strona tabel karty towaru) tylko zapasowo: brak polaczenia z CodeM0 albo brak stanu towaru.
 
     if (url.includes('/order-verification.php')) { // /panel/ i /panel/app/
 
         const CODEM0 = 'http://192.168.0.200:3100';
-        const FIRST_WAIT = 8000; // po tylu ms bez odpowiedzi CodeM0 stany ida z panelu (przychody czekaja dalej)
+        const FIRST_WAIT = 8000; // po tylu ms bez odpowiedzi CodeM0 stany ida z panelu
 
         GM_addStyle(`
             /* Uklad od 1.3.38 (prosba Damiana): nazwa / polki / stan M1 + ostatnia dostawa, wszystko do lewej */
@@ -1006,18 +1006,16 @@
         }
 
         // --- CodeM0: jedno zapytanie na wszystkie towary (zbierane przez 150 ms) ---
-        const rows = {};   // idt -> { pills: [], boxes: [], m1, list } (ten sam towar moze byc w kilku wierszach)
+        const rows = {};   // idt -> { pills: [], boxes: [], m1, history } (ten sam towar moze byc w kilku wierszach)
         const queue = new Set();
         let qTimer = null;
-        const retry = new Set();   // towary, dla ktorych NEXO jeszcze liczy przychody (od 1.3.32)
-        const DLV_RETRIES = 6;
 
         function requestCodeM0() {
             const ids = [...queue];
             queue.clear();
             if (!ids.length) return;
             let answered = false;
-            // CodeM0 nie odpowiada szybko (np. pierwsze wczytanie po restarcie) -> stany z panelu, przychody czekaja.
+            // CodeM0 nie odpowiada szybko (np. pierwsze wczytanie po restarcie) -> stany z panelu.
             const slow = setTimeout(() => ids.forEach(id => { if (!rows[id].m1Done) panelM1(id); }), FIRST_WAIT);
             const done = (data) => {
                 if (answered) return;
@@ -1027,15 +1025,7 @@
                     const stock = data && data.stock ? data.stock[id] : undefined;
                     if (stock !== undefined && stock !== null) setM1(id, String(stock));
                     else if (!rows[id].m1Done) panelM1(id);
-                    // Przychody z Subiektu (PZ, PW, KWZ z 30 dni) - od 1.3.28; null = brak polaczenia z CodeM0.
-                    // Od 1.3.32: NEXO jeszcze liczy (pending) = "🚚 …" i ponowne pytanie co 4 s (max 6 razy), blad NEXO = "🚚 !".
-                    const pending = data && (data.pending || []).map(String).includes(String(id));
-                    if (pending && (rows[id].dlvTries = (rows[id].dlvTries || 0) + 1) <= DLV_RETRIES) { retry.add(id); return; }
-                    if (pending) return setDeliveries(id, null, 'Subiekt (NEXO) liczy za długo – odśwież stronę za chwilę');
-                    if (data && data.error && !(data.deliveries || {})[id]) return setDeliveries(id, null, 'Błąd odczytu z Subiektu (NEXO): ' + data.error);
-                    setDeliveries(id, data ? ((data.deliveries || {})[id] || []) : null);
                 });
-                if (retry.size) setTimeout(() => { retry.forEach(id => queue.add(id)); retry.clear(); requestCodeM0(); }, 4000);
             };
             GM_xmlhttpRequest({
                 method: 'GET',
@@ -1133,7 +1123,7 @@
             fetchM1Panel(idt, m1 => setM1(idt, m1));
         }
 
-        // --- Dostawy jak w Kompletacji (od 1.3.38): na wierzchu najnowsza dostawa, reszta przychodow z 30 dni pod strzalka ---
+        // --- Przyjecia na M1 z 30 dni: na wierzchu najnowsze, reszta pod strzalka ---
         // "2026-11-11 09:05" -> "DZIŚ 09:05" / "WCZORAJ 09:05" / "11.11" / "11.11.2025"
         function dayLabel(date) {
             const [y, m, d] = date.slice(0, 10).split('-').map(Number);
@@ -1144,14 +1134,14 @@
             if (diff === 1) return { cls: 'yesterday', text: `WCZORAJ ${time}`.trim() };
             return { cls: '', text: date.slice(8, 10) + '.' + date.slice(5, 7) + (y === today.getFullYear() ? '' : '.' + y) };
         }
-        const dlvTitle = (x) => `+${x.qty} szt. · ${x.doc || x.type} · ${x.date.slice(0, 16)}`;
+        const dlvTitle = (x) => [`+${x.qty} szt.`, x.what, x.doc, x.date.slice(0, 16)].filter(Boolean).join(' · ');
         const dlvQty = (x) => {
             const b = document.createElement('b');
             b.textContent = `+${x.qty}`;
             return b;
         };
 
-        // --- Data i ilosc z "Historii zmian stanow" IdoSell (od 1.3.41, prosba Damiana), z Subiektu tylko rodzaj dokumentu ---
+        // --- Tylko "Historia zmian stanow" IdoSell, bez Subiektu/NEXO (od 1.3.43, decyzja Damiana) ---
         // Strona historii -> dodania na M1 z 30 dni, najnowsze pierwsze; null = nie ma tabeli.
         function parseHistory(html) {
             const text = (c) => c.textContent.replace(/\s+/g, ' ').trim();
@@ -1160,15 +1150,16 @@
             const head = trs.find(tr => [...tr.children].some(c => text(c).toLowerCase() === 'wartość zmiany'));
             if (!head) return null;
             const cols = [...head.children].map(c => text(c).toLowerCase());
-            const [iDate, iStock, iQty, iWhat] = ['data', 'magazyn', 'wartość zmiany', 'dotyczy'].map(n => cols.indexOf(n));
+            const [iDate, iStock, iQty, iWhat, iDoc] = ['data', 'magazyn', 'wartość zmiany', 'dotyczy', 'numer dokumentu'].map(n => cols.indexOf(n));
             if (iDate < 0 || iStock < 0) return null;
             const since = Date.now() - 30 * 86400000;
             return trs.filter(tr => tr !== head && tr.parentElement.closest('table') === head.closest('table') && tr.children.length > iQty)
                 .map(tr => [...tr.children].map(text))
                 .filter(td => td[iStock].toUpperCase() === 'M1' && new Date(td[iDate].replace(' ', 'T')) >= since && !/^zamówienie/i.test(td[iWhat] || ''))
-                .map(td => ({ qty: parseFloat(td[iQty].replace(',', '.').replace(/[^0-9.-]/g, '')), date: td[iDate], type: '', doc: 'IdoSell: ' + (td[iWhat] || 'dodanie do magazynu') }))
+                .map(td => ({ qty: parseFloat(td[iQty].replace(',', '.').replace(/[^0-9.-]/g, '')), date: td[iDate], what: td[iWhat] || '', doc: /^(brak|-)?$/i.test(td[iDoc] || '') ? '' : td[iDoc] }))
                 .filter(x => x.qty > 0)
-                .sort((a, b) => b.date.localeCompare(a.date));
+                .sort((a, b) => b.date.localeCompare(a.date))
+                .slice(0, 5);
         }
         function loadHistory(idt) {
             const get = (paths) => {
@@ -1184,49 +1175,27 @@
             };
             get(['/panel/product-quantity-history.php', '/panel/app/product-quantity-history.php']);
         }
-        // Rodzaj dokumentu: ta sama ilosc w Subiekcie, daty do 3 dni od siebie (kazdy dokument raz).
-        function withTypes(history, docs) {
-            const free = [...docs];
-            const day = (d) => new Date(d.slice(0, 10)).getTime();
-            return history.slice(0, 5).map(x => {
-                const i = free.findIndex(d => d.qty === x.qty && Math.abs(day(d.date) - day(x.date)) <= 3 * 86400000);
-                if (i < 0) return x;
-                const [d] = free.splice(i, 1);
-                return { ...x, type: d.type, doc: d.doc || d.type };
-            });
-        }
         function setHistory(idt, history) {
             rows[idt].history = history;
-            showDeliveries(idt);
-        }
-        function setDeliveries(idt, list, problem) {
-            Object.assign(rows[idt], { list, problem: problem || null, dlvDone: true });
-            showDeliveries(idt);
-        }
-        // Historia IdoSell ma pierwszenstwo; gdy jej nie ma albo jest pusta - Subiekt.
-        function showDeliveries(idt, boxes = rows[idt].boxes) {
-            const { history, list, problem, dlvDone } = rows[idt];
-            if (history && history.length) return boxes.forEach(b => fillBox(b, withTypes(history, list || [])));
-            if (history !== undefined && dlvDone) boxes.forEach(b => fillBox(b, list, problem));
+            rows[idt].boxes.forEach(b => fillBox(b, history));
         }
         // Style panelu IdoSell nadpisuja display divow w komorce towaru - wazne ustawienia wprost na elemencie (od 1.3.19).
         const force = (el, prop, val) => el.style.setProperty(prop, val, 'important');
-        function fillBox(box, list, problem) {
+        function fillBox(box, list) { // null = nie udalo sie odczytac
             const wrap = box.parentElement;
             const old = wrap.querySelector('.m1-dlv-list');
             if (old) old.remove();
             box.className = 'm1-dlv-box m1-seg';
             box.onclick = null;
-            const pz = (list || []).find(x => x.type === 'PZ' || !x.type);
-            const rest = (list || []).filter(x => x !== pz);
-            if (pz) {
-                const when = dayLabel(pz.date);
+            const [last, ...rest] = list || [];
+            if (last) {
+                const when = dayLabel(last.date);
                 if (when.cls) box.classList.add(when.cls);
-                box.replaceChildren(pz.type ? 'PZ ' : 'Dodano ', dlvQty(pz), ` · ${when.text}`);
-                box.title = dlvTitle(pz);
+                box.replaceChildren('Dodano ', dlvQty(last), ` · ${when.text}`);
+                box.title = dlvTitle(last);
             } else {
-                box.textContent = list ? 'PZ –' : problem ? 'PZ !' : 'PZ ?';
-                box.title = list ? 'Brak PZ wśród ostatnich przychodów z 30 dni' : problem || 'Przychody z Subiektu – tylko w sieci firmy (brak połączenia z CodeM0)';
+                box.textContent = list ? 'Dodano –' : 'Dodano ?';
+                box.title = list ? 'Brak przyjęć na M1 w 30 dni (IdoSell)' : 'Nie udało się odczytać historii stanów IdoSell';
             }
             if (!rest.length) return;
 
@@ -1236,14 +1205,14 @@
             rest.forEach(x => {
                 const li = document.createElement('span');
                 force(li, 'display', 'block');
-                li.append(dlvQty(x), ` · ${dayLabel(x.date).text} · ${x.type === 'KWZ' ? 'KWZ (zwrot)' : x.type || 'dodano'}`);
+                li.append(dlvQty(x), ` · ${dayLabel(x.date).text}${x.doc ? ' · ' + x.doc : ''}`);
                 li.title = dlvTitle(x);
                 more.appendChild(li);
             });
             const btn = document.createElement('span');
             btn.className = 'm1-dlv-btn';
             btn.textContent = '▾';
-            btn.title = `Pozostałe przychody: ${rest.length}`;
+            btn.title = `Wcześniejsze przyjęcia: ${rest.length}`;
             box.classList.add('more');
             box.onclick = (e) => {
                 e.preventDefault();
@@ -1280,7 +1249,7 @@
                 fillStock(pill, '…');
                 const box = document.createElement('span');
                 box.className = 'm1-dlv-box m1-seg';
-                box.textContent = 'PZ …';
+                box.textContent = 'Dodano …';
                 const wrap = document.createElement('div');
                 wrap.className = 'm1-wrap';
                 force(wrap, 'display', 'flex');
@@ -1298,7 +1267,7 @@
                     known.pills.push(pill);
                     known.boxes.push(box);
                     if (known.m1Done) fillStock(pill, known.m1);
-                    showDeliveries(idt, [box]);
+                    if (known.history !== undefined) fillBox(box, known.history);
                     return;
                 }
                 rows[idt] = { pills: [pill], boxes: [box] };
